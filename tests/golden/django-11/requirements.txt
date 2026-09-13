@@ -1,4 +1,4 @@
-django>=5.1.0
+django>=5.2.17
 python-dotenv>=1.2.3
-django-environ>=0.11.0
+django-environ>=0.11.2
 psycopg2-binary>=2.9.0

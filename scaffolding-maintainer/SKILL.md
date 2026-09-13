@@ -28,7 +28,8 @@ different sources of truth and different failure modes.
 2. **Never auto-apply a major version bump.** A major bump can invalidate the *template source*
    in `scaffold.py`, not just the number. Follow `references/template-drift.md` first.
 3. **Never finish without running verification.** `scripts/verify_scaffold.py` must pass before
-   repackaging.
+   repackaging, and `--install` must pass before adopting any version change. A version that
+   resolves is not a version that builds.
 4. **Never delete observation entries.** Mark them resolved in place so the log stays auditable.
 
 ## Path A: Refresh Versions
@@ -45,9 +46,13 @@ Read the report:
 - **`->` bump lines** are minor/patch moves within the existing major. Because the manifest uses
   caret (`^`) and `>=` ranges, users already resolve to these versions at install time. Applying
   them is safe and mostly cosmetic.
-- **`!!` review lines** are major bumps or unsettled releases. These need judgment. Do not apply
-  them with `--include-review` until the template check in `references/template-drift.md` is done
-  for each affected package.
+- **`!!` review lines** are major bumps, pre-1.0 minors, or `0.0.x` patches. These need judgment.
+  Do not apply them with `--include-review` until the template check in
+  `references/template-drift.md` is done for each affected package.
+- A `!!` line ending in `[safe now: X]` has an in-series update available. `--apply` takes those
+  automatically: the major stays held, but the package still gets its fixes. An in-series bump is
+  safe for the package itself, **not necessarily for its peers** — bumping TypeScript 5.8 to 5.9
+  once broke Angular 19, whose peer range capped at `<5.9`. Always run `--install` afterwards.
 
 Apply the safe set, then handle reviews individually:
 
@@ -96,6 +101,19 @@ python3 scripts/verify_scaffold.py --compare      # diff against the golden base
 Use `--compare` after any change that should **not** alter output (a refactor). Use `--snapshot`
 to re-baseline deliberately after a change that should. An unexplained diff means stop and
 investigate, not re-snapshot.
+
+**`--install` is the mode that finds real defects.** Generation checks confirm files are
+well-formed; they cannot tell that a template imports a package nobody declared, that a lint
+script points at a removed command, or that a tsconfig option was deprecated. Only installing the
+project and running its scripts finds those. Run it after any version adoption, and after any
+template change:
+
+```bash
+python3 scaffolding-maintainer/scripts/verify_scaffold.py --install --only react nextjs
+```
+
+Node version matters: run it on the Node major the manifest targets, since several toolchains
+refuse to start on older releases.
 
 **Stage the baseline with `-f`.** Generated projects contain their own `.gitignore` files, and a
 nested `.gitignore` overrides the repository's rules for its subtree — so a plain `git add` drops

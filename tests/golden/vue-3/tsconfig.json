@@ -12,7 +12,6 @@
       "ES2022"
     ],
     "jsx": "preserve",
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"

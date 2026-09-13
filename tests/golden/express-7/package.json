@@ -14,13 +14,13 @@
   "dependencies": {
     "express": "^5.2.1",
     "cors": "^2.8.6",
-    "helmet": "^7.1.0",
+    "helmet": "^7.2.0",
     "morgan": "^1.10.0",
-    "dotenv": "^16.3.0",
+    "dotenv": "^16.6.1",
     "pg": "^8.23.0"
   },
   "devDependencies": {
-    "typescript": "^5.8.0",
+    "typescript": "^6.0.3",
     "@types/node": "^22.0.0",
     "@types/express": "^5.0.6",
     "@types/cors": "^2.8.19",
@@ -28,8 +28,11 @@
     "ts-node": "^10.9.2",
     "tsx": "^4.23.13",
     "nodemon": "^3.1.14",
-    "vitest": "^3.0.0",
+    "vitest": "^5.0.0",
     "supertest": "^7.2.2",
-    "@types/supertest": "^6.0.0"
+    "@types/supertest": "^6.0.3",
+    "eslint": "^9.39.5",
+    "@eslint/js": "^9.39.5",
+    "typescript-eslint": "^8.18.0"
   }
 }

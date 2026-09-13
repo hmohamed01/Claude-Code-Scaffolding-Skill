@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SCAFFOLD = REPO_ROOT / "project-scaffolding" / "scripts" / "scaffold.py"
@@ -92,6 +93,57 @@ def validate_configs(root: Path) -> list:
     return problems
 
 
+def _salient(output: str, limit: int = 8) -> list:
+    """Pick the lines that explain a failure, not just the last lines printed.
+
+    Stack traces and progress spinners crowd out the actual cause, so prefer
+    lines that name an error and fall back to the tail only when none match.
+    """
+    lines = [l.rstrip() for l in output.splitlines() if l.strip()]
+    markers = ("error", "Error:", "ERESOLVE", "peer ", "Could not resolve",
+               "not found", "Cannot find", "failed", "✖")
+    noise = ("    at ", "npm error A complete log", "npm error For a full report")
+    picked = [l for l in lines
+              if any(m in l for m in markers) and not any(l.lstrip().startswith(n.strip()) for n in noise)]
+    return (picked or lines)[:limit]
+
+
+def install_and_check(root: Path, only: Optional[list] = None) -> list:
+    """Install each JS project and run its build/lint/test scripts.
+
+    Generation checks catch malformed files; they cannot catch a template that
+    imports a package nobody declared. Only an install finds those, so this is
+    the mode that verifies what a user actually receives.
+    """
+    problems = []
+    for project in sorted(root.iterdir()):
+        manifest = project / "package.json"
+        if manifest.is_file():
+            if only and not any(project.name.startswith(o) for o in only):
+                continue
+            scripts = json.loads(manifest.read_text()).get("scripts", {})
+            print(f"  {project.name}: installing...", flush=True)
+            result = subprocess.run(["npm", "install", "--no-fund", "--no-audit"],
+                                    cwd=project, capture_output=True, text=True)
+            if result.returncode != 0:
+                problems.append(f"{project.name}: npm install failed\n    "
+                                + "\n    ".join(_salient(result.stdout + result.stderr)))
+                continue
+            for script in ("build", "lint", "test"):
+                if script not in scripts:
+                    continue
+                command = ["npm", "run", script]
+                if script == "test":
+                    command = ["npx", "--no-install", "vitest", "run"] if "vitest" in scripts["test"] else command
+                run = subprocess.run(command, cwd=project, capture_output=True, text=True)
+                status = "ok" if run.returncode == 0 else "FAILED"
+                print(f"    {script}: {status}", flush=True)
+                if run.returncode != 0:
+                    problems.append(f"{project.name}: npm run {script} failed\n    "
+                                    + "\n    ".join(_salient(run.stdout + run.stderr)))
+    return problems
+
+
 def diff_trees(golden: Path, current: Path) -> list:
     """Recursively compare two generated trees, reporting every difference."""
     differences = []
@@ -117,6 +169,10 @@ def main() -> int:
     parser.add_argument("--compare", action="store_true", help="Diff output against golden baseline")
     parser.add_argument("--scaffold", type=Path, default=DEFAULT_SCAFFOLD, help="Path to scaffold.py")
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Golden baseline directory")
+    parser.add_argument("--install", action="store_true",
+                        help="Also npm install each JS project and run its build/lint/test scripts (slow)")
+    parser.add_argument("--only", nargs="+", metavar="PREFIX",
+                        help="With --install, limit to projects whose name starts with these prefixes")
     args = parser.parse_args()
 
     if not args.scaffold.exists():
@@ -139,6 +195,15 @@ def main() -> int:
             print("\n".join(f"  {p}" for p in problems))
             return 1
         print("  all configs valid")
+
+        if args.install:
+            print("Deep verification (install + build + lint + test)...")
+            deep = install_and_check(workspace, args.only)
+            if deep:
+                print(f"\nFAIL: {len(deep)} install/script problem(s):")
+                print("\n".join(f"  {d}" for d in deep))
+                return 1
+            print("  all projects install and their scripts pass")
 
         if args.snapshot:
             if args.golden.exists():

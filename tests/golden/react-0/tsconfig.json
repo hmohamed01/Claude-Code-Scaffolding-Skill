@@ -13,7 +13,6 @@
       "ES2022"
     ],
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"

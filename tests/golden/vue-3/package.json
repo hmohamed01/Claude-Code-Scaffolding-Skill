@@ -4,6 +4,7 @@
   "description": "vue-3 project",
   "author": "",
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -14,9 +15,9 @@
     "vue": "^3.5.42"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.2.0",
-    "vite": "^7.0.0",
-    "typescript": "^5.8.0",
-    "vue-tsc": "^2.2.0"
+    "@vitejs/plugin-vue": "^6.0.8",
+    "vite": "^8.3.0",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.3.11"
   }
 }

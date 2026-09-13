@@ -5,15 +5,24 @@
   "author": "",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "build": "electron-builder"
+    "start": "npm run compile && electron .",
+    "compile": "tsc",
+    "build": "npm run compile && electron-builder"
   },
   "dependencies": {},
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^24.9.0",
-    "typescript": "^5.8.0",
+    "electron": "^35.7.5",
+    "electron-builder": "^24.13.3",
+    "typescript": "^6.0.3",
     "@types/node": "^22.0.0"
   },
-  "main": "src/main/index.js"
+  "main": "dist/main/index.js",
+  "build": {
+    "appId": "com.example.electron16",
+    "files": [
+      "dist/**/*",
+      "src/renderer/**/*",
+      "package.json"
+    ]
+  }
 }

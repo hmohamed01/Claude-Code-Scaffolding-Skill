@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--install` mode in `verify_scaffold.py`: installs every generated JS project and runs its
+  build, lint and test scripts. Generation checks cannot catch a template that imports a package
+  nobody declared; this mode found 13 such defects that had been shipping silently.
+- In-series fallback in `refresh_versions.py`: a package whose major is held for review now still
+  advances within the series it already pins, so a deferred major no longer freezes its patches.
+- Example tests for react, nextjs, express and nestjs, so `npm test` passes on a fresh project.
+- `packageManager` field and an example workspace package for monorepos (turbo 2.x requires both).
+
 - `project-scaffolding/assets/versions.json` — single source of truth for every dependency
   version, replacing 170 literals previously scattered through `scaffold.py`.
 - `v()` and `req()` manifest lookups in `scaffold.py`. Both raise a named `KeyError` on an unknown
@@ -29,15 +37,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/golden/` — committed baseline of generated output, so any change to what users receive
   shows up as a reviewable diff.
 
+### Fixed
+
+Thirteen pre-existing defects in generated projects, all found by install-based verification:
+
+- **react / nextjs** — `@types/react` and `@types/react-dom` were never declared; `tsc` failed
+  with TS7016 on every import.
+- **react** — `vitest.config.ts` set the jsdom environment without declaring `jsdom`.
+- **nextjs** — `src/lib/utils.ts` imported `clsx` and `tailwind-merge`, neither declared.
+- **nextjs** — `next lint` was removed in Next.js 16; the lint script now runs ESLint against
+  eslint-config-next's flat config directly, dropping `FlatCompat` and `@eslint/eslintrc`.
+- **express / typescript library** — declared a lint script and ESLint dependency but never wrote
+  an `eslint.config.js`; express also never declared `eslint` itself.
+- **react (JavaScript variant)** — flat config declared no `files` patterns, so ESLint ignored
+  `.jsx` entirely; adding them exposed missing JSX parser options, browser globals, and
+  `react/jsx-uses-vars`.
+- **express** — the error handler's required 4th parameter tripped `no-unused-vars`.
+- **nestjs** — `moduleResolution: bundler` with `module: CommonJS` was invalid (TS5095); jest had
+  no ts-jest transform; TypeScript 6 no longer resolves `@types/jest` implicitly.
+- **electron** — TypeScript sources were never compiled and `main` pointed at a `.js` file that
+  never existed, so `electron-builder` failed.
+- **monorepo** — declared both npm `workspaces` and `pnpm-workspace.yaml` over empty directories.
+- **all vite-based projects** — no `"type": "module"` despite ESM configs; `__dirname` in Vite
+  configs replaced with `import.meta.url` resolution.
+- **tsconfig** — `baseUrl` is deprecated in TypeScript 6 (TS5101); removed.
+
+13 of 14 JS project types now install, build, lint and test cleanly. Angular installs but its CLI
+requires Node >=24.15.0, which is above the Node 24.9 used for verification.
+
 ### Changed
+
+- **TypeScript pinned to 6.0.x.** TypeScript 7 is unusable: typescript-eslint peers
+  `typescript <6.1.0`. Angular 22 peers `>=6.0 <6.1`, so 6.0.x is the only version satisfying
+  both, and adopting it required moving Angular 19 -> 22 in the same change.
+- **Angular 19 -> 22**, forced by the TypeScript constraint above.
+- **Adopted after empirical verification**: vite 8, @vitejs/plugin-react 6 (which peers vite ^8
+  and must move with it), @vitejs/plugin-vue 6, vitest 5, @testing-library/jest-dom 7,
+  @sveltejs/adapter-auto 7, vue-tsc 3.
+- **ESLint held at 9.x.** eslint-config-next 16 crashes on ESLint 10
+  (`scopeManager.addGlobals is not a function`).
+- 56 held packages advanced within their existing series.
 
 - Refreshed 44 dependency versions from the npm and PyPI registries — all within-major floor
   raises (`zustand ^5.0.0→^5.0.15`, `@tanstack/react-query ^5.0.0→^5.102.8`,
   `tailwindcss ^4.1.0→^4.3.3`, `pydantic >=2.10.0→>=2.13.5`, and others). Golden baseline
   re-snapshotted; 18 generated files changed, no template changes required.
-- 63 updates are held for review as major or pre-1.0 breaking bumps, including `typescript` 5→7,
-  `vite` 7→8, `vitest` 3→5, `django` 5→6, `zod` 3→4, `fastapi` 0.115→0.141. These need the
-  template-drift check before being applied.
 - `ProjectConfig` runtime defaults (`node_version`, `python_version`) now read from the manifest
   instead of being hardcoded.
 - SKILL.md's Default Recommendations table no longer lists runtime versions; they are read from

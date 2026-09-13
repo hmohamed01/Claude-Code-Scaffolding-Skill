@@ -12,6 +12,6 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "nuxt": "^3.9.0"
+    "nuxt": "^3.21.11"
   }
 }

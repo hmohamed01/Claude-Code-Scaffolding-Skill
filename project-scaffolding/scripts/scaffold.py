@@ -234,11 +234,16 @@ class ProjectScaffolder:
 
         if config.language == Language.TYPESCRIPT:
             dev_deps["typescript"] = v("typescript")
+            dev_deps["@types/react"] = v("@types/react")
+            dev_deps["@types/react-dom"] = v("@types/react-dom")
 
         if config.css_framework == CSSFramework.TAILWIND:
             dev_deps["tailwindcss"] = v("tailwindcss")
 
         if config.eslint:
+            if config.language != Language.TYPESCRIPT:
+                dev_deps["globals"] = v("globals")
+                dev_deps["eslint-plugin-react"] = v("eslint-plugin-react")
             dev_deps.update({
                 "eslint": v("eslint"),
                 "@eslint/js": v("@eslint/js"),
@@ -255,6 +260,7 @@ class ProjectScaffolder:
                 "vitest": v("vitest"),
                 "@testing-library/react": v("@testing-library/react"),
                 "@testing-library/jest-dom": v("@testing-library/jest-dom"),
+                "jsdom": v("jsdom"),
             })
 
         # State management based on features
@@ -272,11 +278,11 @@ class ProjectScaffolder:
         if "react-router" in config.features:
             deps["react-router-dom"] = v("react-router-dom")
 
-        package_json = self._create_package_json(config, deps, dev_deps, {
+        package_json = self._create_package_json(config, deps, dev_deps, esm=True, scripts={
             "dev": "vite",
             "build": "vite build",
             "preview": "vite preview",
-            "lint": "eslint src --ext .ts,.tsx" if config.eslint else None,
+            "lint": "eslint src" if config.eslint else None,
             "format": "prettier --write src" if config.prettier else None,
             "test": "vitest" if config.testing else None,
             "test:coverage": "vitest --coverage" if config.testing else None,
@@ -313,6 +319,7 @@ class ProjectScaffolder:
         if config.testing:
             self._write_file(path / "vitest.config.ts", self._vitest_config())
             self._write_file(path / "tests/setup.ts", self._vitest_setup())
+            self._write_file(path / f"tests/unit/App.test.{ext}", self._react_example_test())
 
         # Common files
         self._create_common_files(path, config)
@@ -342,12 +349,18 @@ class ProjectScaffolder:
             "react": v("react"),
             "react-dom": v("react-dom"),
         }
+        # src/lib/utils.ts is always generated and imports both of these.
+        deps["clsx"] = v("clsx")
+        deps["tailwind-merge"] = v("tailwind-merge")
+
         dev_deps = {}
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
                 "typescript": v("typescript"),
                 "@types/node": v("@types/node"),
+                "@types/react": v("@types/react"),
+                "@types/react-dom": v("@types/react-dom"),
             })
 
         if config.css_framework == CSSFramework.TAILWIND:
@@ -367,6 +380,8 @@ class ProjectScaffolder:
             dev_deps.update({
                 "vitest": v("vitest"),
                 "@testing-library/react": v("@testing-library/react"),
+                "@testing-library/jest-dom": v("@testing-library/jest-dom"),
+                "jsdom": v("jsdom"),
                 "@vitejs/plugin-react": v("@vitejs/plugin-react"),
             })
 
@@ -383,7 +398,7 @@ class ProjectScaffolder:
             "dev": "next dev",
             "build": "next build",
             "start": "next start",
-            "lint": "next lint" if config.eslint else None,
+            "lint": "eslint ." if config.eslint else None,
             "format": "prettier --write ." if config.prettier else None,
             "test": "vitest" if config.testing else None,
             "db:generate": "prisma generate" if config.orm == ORM.PRISMA else None,
@@ -405,14 +420,11 @@ class ProjectScaffolder:
 
         # ESLint config
         if config.eslint:
-            self._write_file(path / "eslint.config.js", """import { dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { FlatCompat } from '@eslint/eslintrc';
+            self._write_file(path / "eslint.config.js", """import next from 'eslint-config-next';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const compat = new FlatCompat({ baseDirectory: __dirname });
+const config = [...next];
 
-export default [...compat.extends('next/core-web-vitals')];
+export default config;
 """)
 
         # Prettier config
@@ -432,6 +444,12 @@ export default [...compat.extends('next/core-web-vitals')];
 
         # Lib utilities
         self._write_file(path / "src/lib/utils.ts", self._utils_file())
+
+        # Vitest config and an example test, so `npm test` passes on a fresh project
+        if config.testing:
+            self._write_file(path / "vitest.config.ts", self._vitest_config())
+            self._write_file(path / "tests/setup.ts", self._vitest_setup())
+            self._write_file(path / "tests/unit/page.test.tsx", self._nextjs_example_test())
 
         # Common files
         self._create_common_files(path, config)
@@ -470,7 +488,7 @@ export default [...compat.extends('next/core-web-vitals')];
         if config.css_framework == CSSFramework.TAILWIND:
             dev_deps["tailwindcss"] = v("tailwindcss")
 
-        package_json = self._create_package_json(config, deps, dev_deps, {
+        package_json = self._create_package_json(config, deps, dev_deps, esm=True, scripts={
             "dev": "vite",
             "build": "vite build",
             "preview": "vite preview",
@@ -564,7 +582,7 @@ export default [...compat.extends('next/core-web-vitals')];
         if config.css_framework == CSSFramework.TAILWIND:
             dev_deps["tailwindcss"] = v("tailwindcss")
 
-        package_json = self._create_package_json(config, deps, dev_deps, {
+        package_json = self._create_package_json(config, deps, dev_deps, esm=True, scripts={
             "dev": "vite dev",
             "build": "vite build",
             "preview": "vite preview",
@@ -833,6 +851,12 @@ Thumbs.db
                 "@types/supertest": v("@types/supertest"),
             })
 
+        if config.eslint:
+            dev_deps["eslint"] = v("eslint")
+            dev_deps["@eslint/js"] = v("@eslint/js")
+            if config.language == Language.TYPESCRIPT:
+                dev_deps["typescript-eslint"] = v("typescript-eslint")
+
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "tsx watch src/index.ts" if config.language == Language.TYPESCRIPT else "nodemon src/index.js",
             "build": "tsc" if config.language == Language.TYPESCRIPT else None,
@@ -853,6 +877,12 @@ Thumbs.db
         self._write_file(path / f"src/config/index.{ext}", self._express_config(config))
         self._write_file(path / f"src/routes/index.{ext}", self._express_routes(config))
         self._write_file(path / f"src/middleware/errorHandler.{ext}", self._express_error_handler(config))
+
+        if config.testing:
+            self._write_file(path / f"tests/unit/health.test.{ext}", self._express_example_test(config))
+
+        if config.eslint:
+            self._create_eslint_config(path, config, "node")
 
         self._create_common_files(path, config)
 
@@ -900,6 +930,15 @@ Thumbs.db
             "test": "jest" if config.testing else None,
             "test:watch": "jest --watch" if config.testing else None,
         })
+        if config.testing:
+            package_json["jest"] = {
+                "moduleFileExtensions": ["js", "json", "ts"],
+                "rootDir": "src",
+                "testRegex": ".*\\.spec\\.ts$",
+                "transform": {"^.+\\.(t|j)s$": "ts-jest"},
+                "testEnvironment": "node",
+            }
+
         self._write_json(path / "package.json", package_json)
 
         # Nest CLI config
@@ -917,6 +956,9 @@ Thumbs.db
         self._write_file(path / "src/app.module.ts", self._nestjs_app_module(config))
         self._write_file(path / "src/app.controller.ts", self._nestjs_controller(config))
         self._write_file(path / "src/app.service.ts", self._nestjs_service(config))
+
+        if config.testing:
+            self._write_file(path / "src/app.controller.spec.ts", self._nestjs_example_spec(config))
 
         self._create_common_files(path, config)
 
@@ -1198,6 +1240,9 @@ Thumbs.db
         if config.testing:
             self._write_file(path / "tests/index.test.ts", "import { describe, it, expect } from 'vitest';\nimport { hello } from '../src';\n\ndescribe('hello', () => {\n  it('should greet', () => {\n    expect(hello('World')).toBe('Hello, World!');\n  });\n});\n")
 
+        if config.eslint:
+            self._create_eslint_config(path, config, "library")
+
         self._create_common_files(path, config)
 
     def _create_cli(self, path: Path, config: ProjectConfig):
@@ -1291,13 +1336,38 @@ Thumbs.db
                 "@types/node": v("@types/node"),
             })
 
+        typescript = config.language == Language.TYPESCRIPT
+        # TypeScript sources must be compiled before electron-builder packages them,
+        # and "main" has to point at the compiled entry, not the source.
         package_json = self._create_package_json(config, deps, dev_deps, {
-            "start": "electron .",
-            "build": "electron-builder",
+            "start": "npm run compile && electron ." if typescript else "electron .",
+            "compile": "tsc" if typescript else None,
+            "build": "npm run compile && electron-builder" if typescript else "electron-builder",
         })
-        package_json["main"] = "src/main/index.js"
+        package_json["main"] = "dist/main/index.js" if typescript else "src/main/index.js"
+        package_json["build"] = {
+            "appId": f"com.example.{config.name.replace('-', '')}",
+            "files": ["dist/**/*", "src/renderer/**/*", "package.json"] if typescript
+                     else ["src/**/*", "package.json"],
+        }
 
         self._write_json(path / "package.json", package_json)
+
+        if typescript:
+            self._write_json(path / "tsconfig.json", {
+                "compilerOptions": {
+                    "target": "ES2022",
+                    "module": "node16",
+                    "moduleResolution": "node16",
+                    "outDir": "./dist",
+                    "rootDir": "./src",
+                    "esModuleInterop": True,
+                    "skipLibCheck": True,
+                    "strict": config.typescript_strict,
+                    "types": ["node"],
+                },
+                "include": ["src/main/**/*", "src/preload/**/*"],
+            })
 
         ext = "ts" if config.language == Language.TYPESCRIPT else "js"
         self._write_file(path / f"src/main/index.{ext}", self._electron_main(config))
@@ -1318,7 +1388,6 @@ Thumbs.db
         package_json = {
             "name": config.name,
             "private": True,
-            "workspaces": ["packages/*", "apps/*"],
             "scripts": {
                 "build": "turbo build",
                 "dev": "turbo dev",
@@ -1329,6 +1398,13 @@ Thumbs.db
                 "turbo": v("turbo"),
             }
         }
+        uses_pnpm = config.package_manager == PackageManager.PNPM
+        if not uses_pnpm:
+            package_json["workspaces"] = ["packages/*", "apps/*"]
+        manager = config.package_manager.value
+        manager_version = VERSIONS.get("package_managers", {}).get(manager)
+        if manager_version:
+            package_json["packageManager"] = f"{manager}@{manager_version}"
         self._write_json(path / "package.json", package_json)
 
         # Turbo config
@@ -1349,8 +1425,27 @@ Thumbs.db
             }
         })
 
-        # pnpm workspace
-        self._write_file(path / "pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n  - 'apps/*'\n")
+        # Workspace definition for pnpm only; npm uses the "workspaces" field above.
+        if uses_pnpm:
+            self._write_file(path / "pnpm-workspace.yaml",
+                             "packages:\n  - 'packages/*'\n  - 'apps/*'\n")
+
+        # An example package, so the workspace actually resolves. Turbo fails with
+        # "Could not resolve workspace" when packages/ and apps/ are both empty.
+        self._create_dirs(path, ["packages/shared/src"])
+        self._write_json(path / "packages/shared/package.json", {
+            "name": f"@{config.name}/shared",
+            "version": config.version,
+            "private": True,
+            "main": "src/index.js",
+            "scripts": {
+                "build": "echo \"no build step\"",
+                "lint": "echo \"no lint step\"",
+                "test": "echo \"no tests yet\"",
+            },
+        })
+        self._write_file(path / "packages/shared/src/index.js",
+                         "export const greet = (name) => `Hello, ${name}!`;\n")
 
         self._create_common_files(path, config)
 
@@ -1374,18 +1469,29 @@ Thumbs.db
         with open(path, "w") as f:
             json.dump(data, f, indent=2)
 
-    def _create_package_json(self, config: ProjectConfig, deps: dict, dev_deps: dict, scripts: dict) -> dict:
-        """Create a package.json structure."""
-        return {
+    def _create_package_json(self, config: ProjectConfig, deps: dict, dev_deps: dict,
+                             scripts: dict, esm: bool = False) -> dict:
+        """Create a package.json structure.
+
+        esm marks the package as ES modules. Required wherever the generated
+        config files (eslint.config.js, vitest.config.ts) use import syntax,
+        otherwise Node reparses them as CommonJS and warns.
+        """
+        package = {
             "name": config.name,
             "version": config.version,
             "description": config.description or f"{config.name} project",
             "author": config.author,
             "license": config.license,
+        }
+        if esm:
+            package["type"] = "module"
+        package.update({
             "scripts": {k: v for k, v in scripts.items() if v is not None},
             "dependencies": deps,
             "devDependencies": dev_deps,
-        }
+        })
+        return package
 
     def _create_tsconfig(self, config: ProjectConfig, framework: str) -> dict:
         """Create TypeScript configuration."""
@@ -1405,7 +1511,6 @@ Thumbs.db
             base["compilerOptions"].update({
                 "lib": ["DOM", "DOM.Iterable", "ES2022"],
                 "jsx": "react-jsx",
-                "baseUrl": ".",
                 "paths": {"@/*": ["./src/*"]},
             })
             base["include"] = ["src"]
@@ -1415,7 +1520,6 @@ Thumbs.db
                 "jsx": "preserve",
                 "incremental": True,
                 "plugins": [{"name": "next"}],
-                "baseUrl": ".",
                 "paths": {"@/*": ["./src/*"]},
             })
             base["include"] = ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"]
@@ -1424,14 +1528,13 @@ Thumbs.db
             base["compilerOptions"].update({
                 "lib": ["DOM", "ES2022"],
                 "jsx": "preserve",
-                "baseUrl": ".",
                 "paths": {"@/*": ["./src/*"]},
             })
             base["include"] = ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"]
         elif framework == "node":
             base["compilerOptions"].update({
-                "module": "CommonJS",
-                "moduleResolution": "node",
+                "module": "node16",
+                "moduleResolution": "node16",
                 "outDir": "./dist",
                 "rootDir": "./src",
                 "declaration": True,
@@ -1440,6 +1543,7 @@ Thumbs.db
             base["exclude"] = ["node_modules", "dist"]
         elif framework == "library":
             base["compilerOptions"].update({
+                "ignoreDeprecations": "6.0",
                 "declaration": True,
                 "declarationMap": True,
                 "sourceMap": True,
@@ -1448,7 +1552,9 @@ Thumbs.db
             base["include"] = ["src"]
         elif framework == "nestjs":
             base["compilerOptions"].update({
-                "module": "CommonJS",
+                "module": "node16",
+                "moduleResolution": "node16",
+                "rootDir": "./src",
                 "declaration": True,
                 "removeComments": True,
                 "emitDecoratorMetadata": True,
@@ -1456,8 +1562,8 @@ Thumbs.db
                 "allowSyntheticDefaultImports": True,
                 "sourceMap": True,
                 "outDir": "./dist",
-                "baseUrl": "./",
                 "incremental": True,
+                "types": ["node", "jest"],
             })
         elif framework == "angular":
             base["compilerOptions"].update({
@@ -1688,11 +1794,43 @@ cp .env.example .env.local
     def _create_eslint_config(self, path: Path, config: ProjectConfig, framework: str):
         """Create ESLint flat configuration (eslint.config.js)."""
         imports = ["import js from '@eslint/js';"]
-        config_items = ["js.configs.recommended"]
+        extensions = "js,mjs,cjs,jsx" if config.language != Language.TYPESCRIPT else "js,mjs,cjs,jsx,ts,tsx"
+        config_items = [f"{{ files: ['**/*.{{{extensions}}}'] }}", "js.configs.recommended"]
+        unused_vars_rule = """  {
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  }"""
 
         if config.language == Language.TYPESCRIPT:
             imports.append("import tseslint from 'typescript-eslint';")
             config_items.append("...tseslint.configs.recommended")
+            config_items.append("""  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  }""")
+        else:
+            config_items.append(unused_vars_rule)
+
+        if framework == "react" and config.language != Language.TYPESCRIPT:
+            imports.append("import globals from 'globals';")
+            imports.append("import react from 'eslint-plugin-react';")
+            config_items.append("""  {
+    plugins: { react },
+    rules: {
+      'react/jsx-uses-react': 'error',
+      'react/jsx-uses-vars': 'error',
+    },
+  }""")
+            config_items.append("""  {
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+    },
+  }""")
 
         if framework == "react":
             imports.append("import reactHooks from 'eslint-plugin-react-hooks';")
@@ -1858,13 +1996,13 @@ CMD ["node", "dist/index.js"]
     def _generate_vite_config(self, config: ProjectConfig) -> str:
         return """import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
 });
@@ -1944,8 +2082,34 @@ export default defineConfig({
 });
 """
 
+    def _react_example_test(self) -> str:
+        return """import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import App from '../../src/App';
+
+describe('App', () => {
+  it('renders the welcome heading', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { name: /welcome/i })).toBeInTheDocument();
+  });
+});
+"""
+
+    def _nextjs_example_test(self) -> str:
+        return """import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import Home from '../../src/app/page';
+
+describe('Home', () => {
+  it('renders the welcome heading', () => {
+    render(<Home />);
+    expect(screen.getByRole('heading', { name: /welcome/i })).toBeInTheDocument();
+  });
+});
+"""
+
     def _vitest_setup(self) -> str:
-        return """import '@testing-library/jest-dom';
+        return """import '@testing-library/jest-dom/vitest';
 """
 
     def _nextjs_config(self, config: ProjectConfig) -> str:
@@ -2039,13 +2203,13 @@ export function cn(...inputs: ClassValue[]) {
     def _vue_vite_config(self, config: ProjectConfig) -> str:
         return """import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
 });
@@ -2265,6 +2429,21 @@ router.get('/health', (req, res) => {
 export default router;
 """
 
+    def _express_example_test(self, config: ProjectConfig) -> str:
+        extension = "" if config.language == Language.TYPESCRIPT else ".js"
+        return f"""import {{ describe, it, expect }} from 'vitest';
+import request from 'supertest';
+import app from '../../src/app{extension}';
+
+describe('GET /api/health', () => {{
+  it('reports ok', async () => {{
+    const response = await request(app).get('/api/health');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({{ status: 'ok' }});
+  }});
+}});
+"""
+
     def _express_error_handler(self, config: ProjectConfig) -> str:
         return """import { Request, Response, NextFunction } from 'express';
 
@@ -2272,7 +2451,7 @@ export const errorHandler = (
   err: Error,
   req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ) => {
   console.error(err.stack);
   res.status(500).json({ error: 'Something went wrong!' });
@@ -2301,6 +2480,29 @@ import { AppService } from './app.service';
   providers: [AppService],
 })
 export class AppModule {}
+"""
+
+    def _nestjs_example_spec(self, config: ProjectConfig) -> str:
+        return """import { Test, TestingModule } from '@nestjs/testing';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+
+describe('AppController', () => {
+  let controller: AppController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AppController],
+      providers: [AppService],
+    }).compile();
+
+    controller = module.get<AppController>(AppController);
+  });
+
+  it('should be defined', () => {
+    expect(controller).toBeDefined();
+  });
+});
 """
 
     def _nestjs_controller(self, config: ProjectConfig) -> str:

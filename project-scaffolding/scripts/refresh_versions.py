@@ -38,6 +38,10 @@ class Candidate(NamedTuple):
     latest_version: str      # e.g. "20.1.0"
     published_days_ago: int
     error: Optional[str] = None
+    # Highest settled release still inside the series the manifest pins today.
+    # For 1.0+ that is the current major; for 0.x it is the current minor,
+    # since a 0.x minor is itself the breaking boundary.
+    latest_in_series: str = ""
 
 
 class Decision(NamedTuple):
@@ -45,6 +49,9 @@ class Decision(NamedTuple):
     action: str              # "bump" | "keep" | "review"
     new_range: Optional[str] # replacement constraint when action == "bump"
     reason: str
+    # For a held "review", the in-series update that is safe to take meanwhile,
+    # so a deferred major does not also freeze the package's patches.
+    safe_range: Optional[str] = None
 
 
 # =============================================================================
@@ -70,7 +77,9 @@ def fetch_npm(package: str, current_range: str) -> Candidate:
         data = _fetch_json(f"https://registry.npmjs.org/{urllib.parse.quote(package, safe='@')}")
         latest = data["dist-tags"]["latest"]
         published = _days_since(data["time"][latest])
-        return Candidate(package, "npm", current_range, latest, published)
+        releases = [(v, _days_since(t)) for v, t in data["time"].items() if v in data["versions"]]
+        return Candidate(package, "npm", current_range, latest, published,
+                         latest_in_series=pick_in_series(releases, current_range))
     except (urllib.error.URLError, KeyError, ValueError) as error:
         return Candidate(package, "npm", current_range, "", -1, str(error))
 
@@ -81,7 +90,10 @@ def fetch_pypi(package: str, current_range: str) -> Candidate:
         latest = data["info"]["version"]
         uploads = data["releases"].get(latest) or []
         published = _days_since(uploads[0]["upload_time_iso_8601"]) if uploads else 0
-        return Candidate(package, "pypi", current_range, latest, published)
+        releases = [(v, _days_since(files[0]["upload_time_iso_8601"]))
+                    for v, files in data["releases"].items() if files]
+        return Candidate(package, "pypi", current_range, latest, published,
+                         latest_in_series=pick_in_series(releases, current_range))
     except (urllib.error.URLError, KeyError, ValueError, IndexError) as error:
         return Candidate(package, "pypi", current_range, "", -1, str(error))
 
@@ -109,6 +121,35 @@ def is_major_bump(current_range: str, latest_version: str) -> bool:
 def is_prerelease(version: str) -> bool:
     """True for alpha/beta/rc builds, e.g. '8.0.0-rc.14' or '2.0.0b1'."""
     return bool(re.search(r"[-+]|(?<=\d)(a|b|rc|alpha|beta|dev)\d", version))
+
+
+def pick_in_series(releases, current_range: str) -> str:
+    """Highest settled, non-prerelease version still inside the pinned series.
+
+    A held major should not also freeze a package's patches, so this finds the
+    best update that stays within the boundary the manifest already accepted.
+    For 1.0+ the series is the major; for 0.x it is the minor, because a 0.x
+    minor is itself the breaking boundary.
+    """
+    current = parse_parts(current_range)
+    # 0.0.x has no safe series: every patch is a potential breaking change, so
+    # there is nothing to advance to without the same review a major needs.
+    if current[0] == 0 and current[1] == 0:
+        return ""
+    in_series = []
+    for version, days_ago in releases:
+        if is_prerelease(version) or days_ago < SETTLING_DAYS:
+            continue
+        parts = parse_parts(version)
+        if parts[0] != current[0]:
+            continue
+        if current[0] == 0 and parts[1] != current[1]:
+            continue
+        in_series.append((parts, version))
+    if not in_series:
+        return ""
+    best_parts, best_version = max(in_series)
+    return best_version if best_parts > current else ""
 
 
 def rebuild_range(current_range: str, latest_version: str) -> str:
@@ -156,8 +197,11 @@ def decide_bump(candidate: Candidate, holds: Dict[str, str]) -> Decision:
     current = parse_parts(candidate.current_range)
     latest = parse_parts(candidate.latest_version)
 
+    safe = (rebuild_range(candidate.current_range, candidate.latest_in_series)
+            if candidate.latest_in_series else None)
+
     if is_major_bump(candidate.current_range, candidate.latest_version):
-        return Decision("review", new_range, f"major {current[0]} -> {latest[0]}")
+        return Decision("review", new_range, f"major {current[0]} -> {latest[0]}", safe)
 
     # Pre-1.0 packages break below the leading zero, so those bumps get the same
     # scrutiny as a major. is_major_bump() compares only the leading component.
@@ -165,13 +209,13 @@ def decide_bump(candidate: Candidate, holds: Dict[str, str]) -> Decision:
         if latest[1] > current[1]:
             return Decision(
                 "review", new_range,
-                f"0.x minor 0.{current[1]} -> 0.{latest[1]}, breaking for pre-1.0",
+                f"0.x minor 0.{current[1]} -> 0.{latest[1]}, breaking for pre-1.0", safe,
             )
         # 0.0.x: every increment is potentially breaking under semver.
         if current[1] == 0 and latest[2] > current[2]:
             return Decision(
                 "review", new_range,
-                f"0.0.x patch 0.0.{current[2]} -> 0.0.{latest[2]}, unstable pre-release series",
+                f"0.0.x patch 0.0.{current[2]} -> 0.0.{latest[2]}, unstable pre-release series", safe,
             )
 
     if candidate.published_days_ago < SETTLING_DAYS:
@@ -197,9 +241,10 @@ def build_report(decisions):
                 f"  ->  {candidate.package:<34} {candidate.current_range:<14} => {decision.new_range}"
             )
         elif decision.action == "review":
+            alternative = f"   [safe now: {decision.safe_range}]" if decision.safe_range else ""
             lines.append(
                 f"  !!  {candidate.package:<34} {candidate.current_range:<14} => "
-                f"{candidate.latest_version}  ({decision.reason})"
+                f"{candidate.latest_version}  ({decision.reason}){alternative}"
             )
     return lines, counts
 
@@ -238,18 +283,25 @@ def main() -> int:
         print("\nDry run. Re-run with --apply to write versions.json.")
         return 0
 
-    applied = 0
+    applied = held_advanced = 0
     for candidate, decision in decisions:
-        should_apply = decision.action == "bump" or (
-            decision.action == "review" and args.include_review
-        )
-        if should_apply and decision.new_range:
+        if decision.action == "bump" and decision.new_range:
             manifest[candidate.ecosystem][candidate.package] = decision.new_range
             applied += 1
+        elif decision.action == "review":
+            if args.include_review and decision.new_range:
+                manifest[candidate.ecosystem][candidate.package] = decision.new_range
+                applied += 1
+            elif decision.safe_range:
+                # The major stays held, but the package still gets its in-series fixes.
+                manifest[candidate.ecosystem][candidate.package] = decision.safe_range
+                held_advanced += 1
 
     manifest["last_checked"] = date.today().isoformat()
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"\nWrote {MANIFEST_PATH.name}: {applied} version(s) updated.")
+    print(f"\nWrote {MANIFEST_PATH.name}: {applied} version(s) updated"
+          + (f", {held_advanced} held package(s) advanced within their series." if held_advanced
+             else "."))
     if counts["review"] and not args.include_review:
         print(f"{counts['review']} entr(ies) need human review - see the !! lines above.")
     return 0
