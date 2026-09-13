@@ -1,12 +1,23 @@
 # Project Scaffolding Skill for Claude Code
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-3.0-green.svg)](README.md#version-history)
+[![Version](https://img.shields.io/badge/version-3.1-green.svg)](README.md#version-history)
 [![Project Types](https://img.shields.io/badge/project%20types-70%2B-orange.svg)](README.md#supported-project-types)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](scripts/scaffold.py)
-[![Claude Code](https://img.shields.io/badge/Claude%20Code-skill-blueviolet.svg)](SKILL.md)
+[![Skills](https://img.shields.io/badge/skills-2-blueviolet.svg)](README.md#installation)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](project-scaffolding/scripts/scaffold.py)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-skill-blueviolet.svg)](project-scaffolding/SKILL.md)
 
 IDE-grade project scaffolding wizard comparable to WebStorm and PyCharm project wizards. Supports **70+ project types** across web, mobile, desktop, and backend development.
+
+This repository ships **two skills that work together**:
+
+| Skill | Purpose |
+|-------|---------|
+| **`project-scaffolding`** | Creates projects. This is the one you use day to day. |
+| **`scaffolding-maintainer`** | Keeps the scaffolder current — refreshes dependency versions from the npm and PyPI registries, and improves the wizard based on what real sessions revealed. |
+
+Install both. The scaffolder works alone, but without the maintainer its dependency versions
+slowly go stale and there is no supported way to update them.
 
 ## Features
 
@@ -18,6 +29,10 @@ IDE-grade project scaffolding wizard comparable to WebStorm and PyCharm project 
 - **Code Quality Tools**: ESLint, Prettier, Ruff, mypy, golangci-lint, clippy
 - **Testing Configuration**: Vitest, Jest, pytest, Go testing, Playwright
 - **DevOps Ready**: Docker, docker-compose, GitHub Actions CI/CD
+- **Registry-Backed Versions**: Every dependency version resolves from a single manifest that is
+  refreshed from npm and PyPI — never from guesswork
+- **Staleness Aware**: The wizard checks how old its version data is and says so before
+  recommending a stack
 
 ## Supported Project Types
 
@@ -124,30 +139,90 @@ IDE-grade project scaffolding wizard comparable to WebStorm and PyCharm project 
 
 ## Installation
 
-### Option 1: Extract from Archive (Recommended)
+Install **both** skills. They are separate packages so the maintenance instructions do not load
+into context every time you scaffold a project.
+
+### Option 1: Extract from Archives (Recommended)
 
 ```bash
-# Extract directly to your Claude Code skills directory
+# The scaffolder
 unzip project-scaffolding.skill -d ~/.claude/skills/project-scaffolding
+
+# The maintainer
+unzip scaffolding-maintainer.skill -d ~/.claude/skills/scaffolding-maintainer
 ```
 
 ### Option 2: Copy Source Files
 
-If you have the unpacked source files:
+If you have the unpacked source files, copy each skill's directory contents:
 
 ```bash
 # macOS/Linux
 mkdir -p ~/.claude/skills/project-scaffolding
-cp -r SKILL.md scripts/ references/ ~/.claude/skills/project-scaffolding/
+cp -r project-scaffolding/SKILL.md \
+      project-scaffolding/scripts/ \
+      project-scaffolding/references/ \
+      project-scaffolding/assets/ \
+      ~/.claude/skills/project-scaffolding/
+
+mkdir -p ~/.claude/skills/scaffolding-maintainer
+cp -r scaffolding-maintainer/SKILL.md \
+      scaffolding-maintainer/scripts/ \
+      scaffolding-maintainer/references/ \
+      ~/.claude/skills/scaffolding-maintainer/
 ```
+
+> **`assets/` is required.** It holds `versions.json`, the manifest every dependency version is
+> read from. Without it the scaffolder exits with a missing-manifest error rather than generating
+> a project with unpinned dependencies.
 
 ### Verify Installation
 
-The skill will be available when you see it listed in your Claude Code skills. You can verify by checking:
+```bash
+ls ~/.claude/skills/project-scaffolding/ ~/.claude/skills/scaffolding-maintainer/
+
+# Confirm the scaffolder can read its manifest and report how fresh it is
+python3 ~/.claude/skills/project-scaffolding/scripts/scaffold.py --version-status
+```
+
+Expected output:
+
+```
+Manifest      : ~/.claude/skills/project-scaffolding/assets/versions.json
+Last checked  : 2026-09-12 (0 days ago)
+Tracked       : 89 npm, 31 pypi
+Runtimes      : node=24, python=3.14, go=1.26, java=21, rust_edition=2024
+
+Status: FRESH (0d).
+```
+
+## Keeping It Current
+
+Framework and package versions move constantly. The `scaffolding-maintainer` skill exists to keep
+up with that, along two deliberately separate paths.
+
+**Refreshing versions** — ask Claude to *"refresh the scaffolding versions"*, or run it directly:
 
 ```bash
-ls ~/.claude/skills/project-scaffolding/
+cd ~/.claude/skills/project-scaffolding
+python3 scripts/refresh_versions.py           # dry run: shows what would change
+python3 scripts/refresh_versions.py --apply   # applies the safe updates
 ```
+
+The refresher queries npm and PyPI directly — versions are never written from memory. It
+auto-applies only settled, within-major updates and flags the rest for review:
+
+| Marker | Meaning |
+|--------|---------|
+| `->` | Within-major update, safe to apply automatically |
+| `!!` | Major bump, pre-1.0 minor, or `0.0.x` patch — needs review, because it can invalidate generated template code, not just a version number |
+
+Prereleases are never adopted, even when a registry's `latest` tag points at one.
+
+**Improving the wizard** — when a scaffolding session hits something worth fixing (a rejected
+default, a missing framework, output that failed to install), it is recorded in
+`assets/observations.md`. Ask Claude to *"act on the scaffolding observations"* to review the log
+and patch the skill.
 
 ## Usage
 
@@ -415,15 +490,32 @@ npm create plasmo@latest
 ## Files Included
 
 ```
-project-scaffolding/
-├── SKILL.md              # Main skill definition (70+ project types)
+project-scaffolding/              # SKILL 1 - creates projects
+├── SKILL.md                      # Main skill definition (70+ project types)
 ├── scripts/
-│   └── scaffold.py       # Scaffolding engine
-└── references/
-    ├── frameworks.md     # Framework configuration guides
-    ├── best-practices.md # Architecture patterns
-    └── wizard-options.md # Detailed wizard configuration options
+│   ├── scaffold.py               # Scaffolding engine
+│   └── refresh_versions.py       # Queries npm/PyPI for current versions
+├── references/
+│   ├── frameworks.md             # Framework configuration guides
+│   ├── best-practices.md         # Architecture patterns
+│   └── wizard-options.md         # Detailed wizard configuration options
+└── assets/
+    ├── versions.json             # Single source of truth for every version
+    └── observations.md           # Log of what real sessions revealed
+
+scaffolding-maintainer/           # SKILL 2 - keeps skill 1 current
+├── SKILL.md                      # Refresh and improvement workflows
+├── references/
+│   ├── template-drift.md         # Which templates a major bump invalidates
+│   └── review-workflow.md        # Patching procedure, adding a project type
+└── scripts/
+    └── verify_scaffold.py        # Generates every type, validates, diffs
+
+tests/golden/                     # Baseline of generated output (repo only)
 ```
+
+`tests/golden/` is a development artifact and is not part of either installed skill. It lets any
+change to the scaffolder be reviewed as a diff of exactly what users would receive.
 
 ## Tips for Best Results
 
@@ -439,6 +531,7 @@ project-scaffolding/
 
 ## Version History
 
+- **v3.1** - Self-maintaining release. All dependency versions centralized into `assets/versions.json`, resolved through manifest lookups that fail loudly rather than emitting unpinned dependencies. Added `refresh_versions.py` (registry-backed, dry-run by default, gates majors and pre-1.0 bumps for review) and the `scaffolding-maintainer` skill. The wizard now reports how stale its version data is before recommending a stack. Golden-baseline verification covers all 19 project configurations
 - **v3.0** - Major update: Tailwind CSS v4 (CSS-first config), ESLint flat config, React 19, Next.js 16, Svelte 5 (Runes), Angular 19, Vite 7, Express 5. Runtime defaults: Node.js 24, Python 3.14, Go 1.26, Rust 2024. New: Pure HTML5 static website option
 - **v2.4** - Improved HTML support: fixed Tailwind CLI configuration (removed orphaned PostCSS config), refactored template methods to eliminate code duplication (added helper methods for CSS links, header, footer), improved code maintainability
 - **v2.3** - Fixed scaffold.py: NestJS typo (@nestjs/swtc → @nestjs/schematics), removed unused templates_dir, updated @types/node to v22

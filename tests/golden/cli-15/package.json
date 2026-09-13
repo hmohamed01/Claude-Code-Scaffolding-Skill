@@ -1,0 +1,26 @@
+{
+  "name": "cli-15",
+  "version": "0.1.0",
+  "description": "cli-15 project",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "commander": "^13.0.0",
+    "chalk": "^5.3.0",
+    "ora": "^8.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "@types/node": "^22.0.0",
+    "tsup": "^8.5.1"
+  },
+  "bin": {
+    "cli-15": "./dist/cli.js"
+  },
+  "type": "module"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "nuxt-4",
+  "version": "0.1.0",
+  "description": "nuxt-4 project",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "nuxt": "^3.9.0"
+  }
+}

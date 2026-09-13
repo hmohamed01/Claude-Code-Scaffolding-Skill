@@ -1,0 +1,12 @@
+{
+  "name": "html-18",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "dev": "npx @tailwindcss/cli -i ./css/style.css -o ./css/output.css --watch",
+    "build": "npx @tailwindcss/cli -i ./css/style.css -o ./css/output.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.3"
+  }
+}

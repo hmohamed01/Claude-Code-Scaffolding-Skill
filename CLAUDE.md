@@ -8,20 +8,53 @@ This is a **Claude Code skill** that provides IDE-grade project scaffolding func
 
 ### Architecture
 
+This repository ships **two skills**: the scaffolder itself, and a maintainer that keeps it current.
+
 ```
-project-scaffolding/
-├── SKILL.md                 # Skill definition - user interface and wizard workflow
-├── scripts/scaffold.py      # Core scaffolding engine (2900+ lines)
+project-scaffolding/             # BASE SKILL - creates projects
+├── SKILL.md                     # Skill definition - user interface and wizard workflow
+├── scripts/
+│   ├── scaffold.py              # Core scaffolding engine (2900+ lines)
+│   └── refresh_versions.py      # Queries npm/PyPI, proposes manifest updates
 ├── references/
-│   ├── frameworks.md        # Framework-specific configuration guides
-│   └── best-practices.md    # Architecture patterns and conventions
-└── assets/                  # Templates and boilerplates
+│   ├── frameworks.md            # Framework-specific configuration guides
+│   ├── wizard-options.md        # Per-framework configuration choices
+│   └── best-practices.md        # Architecture patterns and conventions
+└── assets/
+    ├── versions.json            # SINGLE SOURCE OF TRUTH for every dependency version
+    └── observations.md          # Append-only log of what real sessions revealed
+
+scaffolding-maintainer/          # IMPROVER SKILL - keeps the base skill current
+├── SKILL.md                     # Two paths: fact refresh, procedure improvement
+├── references/
+│   ├── template-drift.md        # Which templates a major bump invalidates
+│   └── review-workflow.md       # Patching procedure, adding a project type
+└── scripts/verify_scaffold.py   # Generates every type, validates, diffs vs baseline
+
+tests/golden/                    # Golden baseline of generated output (committed)
 ```
 
 **Key architectural principles:**
 - **SKILL.md** is the contract - it defines what projects can be created and the interactive wizard flow
 - **scaffold.py** is the implementation - a comprehensive Python engine that generates project structures
 - **references/** contains deep knowledge - framework configurations, best practices, tooling options
+- **`assets/versions.json` is the only place a version number may live.** `scaffold.py` resolves
+  every dependency through `v()` (npm) or `req()` (PyPI); both raise on an unknown package rather
+  than emitting an unconstrained dependency. Never hardcode a version anywhere else.
+- **Version facts come from registries, never from recall.** Only `refresh_versions.py` may change
+  version numbers, and it is dry-run by default.
+
+## Self-Improvement Model
+
+Two mechanisms write back into the base skill, and they must not be conflated:
+
+| Path | Changes | Source of truth | Entry point |
+|------|---------|-----------------|-------------|
+| Fact refresh | version numbers | npm / PyPI registries | `refresh_versions.py` |
+| Procedure improvement | SKILL.md, references, templates, wizard options | `assets/observations.md` | `scaffolding-maintainer` skill |
+
+Model recall of package versions is unreliable, so a "self-improving" loop must never be allowed
+to write version numbers from memory — that path is scripted and registry-backed on purpose.
 
 ## How the Skill Works
 
@@ -122,9 +155,10 @@ Each `_create_[framework]()` method follows this pattern:
        # 1. Create directories
        self._create_dirs(path, ["src", "tests", ...])
 
-       # 2. Define dependencies
-       deps = {"framework": "^1.0.0"}
-       dev_deps = {"typescript": "^5.0.0"}
+       # 2. Define dependencies - versions resolve from assets/versions.json,
+       #    never as literals. v() for npm, req() for PyPI.
+       deps = {"framework": v("framework")}
+       dev_deps = {"typescript": v("typescript")}
 
        # 3. Create package.json/pyproject.toml
        package_json = self._create_package_json(config, deps, dev_deps, scripts)
@@ -147,10 +181,12 @@ To add a new CSS framework, ORM, or other option:
 
 ### Updating Dependencies
 
-When updating default versions:
-- Search for version strings in scaffold.py (e.g., `"^18.2.0"`)
-- Update consistently across all occurrences
-- Consider updating references/frameworks.md for documentation
+Versions live only in `assets/versions.json`. There are no version literals in `scaffold.py` to
+search for — a grep that finds one has found a bug.
+
+- Run `scripts/refresh_versions.py` to propose updates from the registries
+- Review `!!` major bumps against `scaffolding-maintainer/references/template-drift.md`
+- Consider updating references/frameworks.md when a major changes documented patterns
 
 ## Testing Approach
 
@@ -172,22 +208,23 @@ To verify changes:
 
 ## Common Tasks
 
-### Update Default Node.js Version
-Search for `node_version: str = "24"` in ProjectConfig (line 76) and update. Also update in templates:
-- Dockerfile templates (search for `FROM node:`)
-- GitHub Actions workflows (search for `node-version:`)
+### Update a Runtime Version (Node, Python, Go, Java)
+Edit the `runtimes` map in `project-scaffolding/assets/versions.json`. `ProjectConfig` reads its
+defaults from there, so no code change is needed. Dockerfile and GitHub Actions templates
+interpolate `config.node_version` / `config.python_version`, so they follow automatically.
+Verify with `verify_scaffold.py --compare` and inspect the diff.
 
-### Update Default Python Version
-Search for `python_version: str = "3.14"` in ProjectConfig (line 77). Update in:
-- Dockerfile templates
-- GitHub Actions workflows
-- pyproject.toml templates
+### Update a Dependency Version
+Never by hand. Run `python3 scripts/refresh_versions.py` from `project-scaffolding/`, review the
+report, then `--apply`. Major bumps are reported as `!!` and need the template check in
+`scaffolding-maintainer/references/template-drift.md` first.
 
 ### Add New Testing Framework
-1. Add to project creator conditionals (e.g., in `_create_react()`)
-2. Add dependencies to `dev_deps` dict
+1. Add the packages to `assets/versions.json` (real versions from the registry)
+2. Add to project creator conditionals (e.g., in `_create_react()`), resolving via `v()`
 3. Create test config file (e.g., `_vitest_config()`, `_jest_config()`)
 4. Update package.json scripts
+5. Add a matrix entry in `verify_scaffold.py` so the new branch is covered
 
 ### Customize Project Templates
 Template methods return strings with file contents. To customize:
@@ -197,13 +234,26 @@ Template methods return strings with file contents. To customize:
 
 ## Packaging
 
-After any changes to files under `project-scaffolding/`, repackage the `.skill` file at the repo root:
+After any changes, repackage the affected `.skill` file at the repo root:
 
 ```bash
-cd project-scaffolding && zip -r ../project-scaffolding.skill SKILL.md scripts/ references/
+cd project-scaffolding   && zip -r ../project-scaffolding.skill   SKILL.md scripts/ references/ assets/
+cd scaffolding-maintainer && zip -r ../scaffolding-maintainer.skill SKILL.md scripts/ references/
 ```
 
-This keeps `project-scaffolding.skill` in sync with the source files. Always do this before committing.
+**`assets/` must be included** in the base skill package — `scaffold.py` reads
+`assets/versions.json` at import and exits with a missing-manifest error without it.
+
+Before repackaging, run the verification harness:
+
+```bash
+python3 scaffolding-maintainer/scripts/verify_scaffold.py --compare
+```
+
+A change that should not alter generated output must produce an empty diff. When the diff is
+intended, re-baseline with `--snapshot` and commit `tests/golden/` alongside the change — staging
+it with `git add -f`, because the generated projects carry their own `.gitignore` files that
+would otherwise silently drop parts of the baseline.
 
 ## Important Notes
 
@@ -213,4 +263,5 @@ This keeps `project-scaffolding.skill` in sync with the source files. Always do 
 - **Use type hints** - The codebase uses Python dataclasses and type hints throughout
 - **Follow the pattern** - New project creators should match the structure of existing ones
 - **Test locally first** - scaffold.py can be run directly without Claude Code for faster iteration
-- **Version consistency** - When updating a framework version, update in all occurrences (deps, docs, configs)
+- **Version consistency** - Guaranteed by `assets/versions.json`; never reintroduce a version literal
+- **Verify before packaging** - `verify_scaffold.py --compare` must pass; an unexplained diff means investigate, not re-snapshot

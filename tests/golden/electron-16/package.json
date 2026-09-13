@@ -1,0 +1,19 @@
+{
+  "name": "electron-16",
+  "version": "0.1.0",
+  "description": "electron-16 project",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^24.9.0",
+    "typescript": "^5.8.0",
+    "@types/node": "^22.0.0"
+  },
+  "main": "src/main/index.js"
+}

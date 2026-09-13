@@ -1,0 +1,18 @@
+[project]
+name = "fastapi-10"
+version = "0.1.0"
+description = ""
+authors = [{name = ""}]
+readme = "README.md"
+requires-python = ">=3.14"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true

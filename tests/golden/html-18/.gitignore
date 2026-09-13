@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Tailwind output
+css/output.css
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.sublime-*
+
+# Logs
+*.log

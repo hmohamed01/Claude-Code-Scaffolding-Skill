@@ -1,0 +1,9 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.34.0
+pydantic>=2.13.5
+pydantic-settings>=2.15.0
+python-dotenv>=1.2.3
+sqlalchemy>=2.0.52
+alembic>=1.13.0
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.0

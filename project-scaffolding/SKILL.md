@@ -15,6 +15,27 @@ description: >
 
 Professional-grade project scaffolding comparable to WebStorm/PyCharm project wizards. Creates fully configured projects with SDK setup, framework options, database configuration, linting, and CI/CD.
 
+## Version Freshness
+
+All dependency versions live in `assets/versions.json` — never hardcode a version in generated
+output or in `scripts/scaffold.py`. Treat that manifest as the only source of truth.
+
+Before recommending frameworks in Step 3, check how stale it is:
+
+```bash
+python3 scripts/scaffold.py --version-status
+```
+
+- **Under 30 days** — proceed without comment.
+- **30–90 days** — proceed, and mention the manifest's age once when presenting version-sensitive
+  choices.
+- **Over 90 days** — say so before recommending, and offer to refresh:
+  `python3 scripts/refresh_versions.py` (dry run; add `--apply` to write).
+
+Never guess at current versions or "update" the manifest from memory. Registry facts come only
+from `refresh_versions.py`, which queries npm and PyPI directly. If the refresh cannot run
+(no network), state that the versions may be stale rather than substituting recalled numbers.
+
 ## Wizard Workflow
 
 When a user requests a new project, follow this interactive workflow:
@@ -217,16 +238,36 @@ Tech stack: React + Vite + TypeScript + Manifest V3
 I recommend using Plasmo framework for easier development.
 ```
 
+## Recording Observations
+
+This skill improves from real usage. Append a line to `assets/observations.md` when — and only
+when — one of these happens during a scaffolding session:
+
+| Trigger | Example line |
+|---------|--------------|
+| User rejects a recommended default | `2026-09-12 | default-rejected | react | user chose Jest over Vitest, wanted existing-team familiarity` |
+| Requested framework or option is missing | `2026-09-12 | missing-option | backend | user asked for Encore.ts, not in wizard` |
+| Generated project fails to install or start | `2026-09-12 | broken-output | nextjs | npm install failed, eslint-config-next peer conflict` |
+| A template is wrong for the pinned major | `2026-09-12 | template-drift | react | template used legacy API removed in current major` |
+
+Format: `DATE | TAG | project-type | one-line factual description`. Record only what actually
+happened — never speculation about what users might want. Do not log successful, unremarkable
+scaffolds; a log of routine successes carries no signal and buries the real findings.
+
+Use the `scaffolding-maintainer` skill to act on the accumulated log.
+
 ## Available Resources
 
 Load reference files based on what you need:
 
 | Resource | When to Load | Purpose |
 |----------|--------------|---------|
+| `assets/versions.json` | Always, via `v()`/`req()` in scaffold.py | Single source of truth for every dependency version |
 | `references/wizard-options.md` | During Step 3 (gathering user preferences) | Configuration choices and defaults for each framework |
 | `references/frameworks.md` | When generating code | Project structures, code examples, configuration files |
 | `references/best-practices.md` | For architecture decisions | Directory organization, naming conventions, patterns |
 | `scripts/scaffold.py` | For custom scaffolding | Python engine when CLI tools aren't suitable |
+| `scripts/refresh_versions.py` | When the manifest is stale | Queries npm/PyPI for current versions |
 
 **Workflow:**
 1. Present options from `wizard-options.md` to gather user preferences
@@ -235,14 +276,13 @@ Load reference files based on what you need:
 
 ## Default Recommendations
 
+Runtime and SDK versions are **not listed here** — they live in `assets/versions.json` under
+`runtimes` and are reported by `python3 scripts/scaffold.py --version-status`. Read them from
+there so this table cannot drift out of sync with what the scaffolder actually generates.
+
 | Category | Recommendation |
 |----------|----------------|
-| JS Runtime | Node.js 24 LTS |
 | Package Manager | pnpm |
-| Python Version | 3.14 |
-| Go Version | 1.26 |
-| Rust Edition | 2024 |
-| Java Version | 21 LTS |
 | CSS Framework | Tailwind CSS |
 | State (React) | Zustand + TanStack Query |
 | ORM (Node) | Prisma |

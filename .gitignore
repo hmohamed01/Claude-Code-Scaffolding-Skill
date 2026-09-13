@@ -63,3 +63,11 @@ tmp/
 # Logs
 *.log
 logs/
+
+# Golden baseline of generated output - must be committed whole.
+# Generated projects contain .vscode/ and src/lib/ directories that the patterns
+# above would otherwise exclude, silently truncating the baseline in a fresh
+# clone. Negation must stay last, and must match directories so git descends
+# into them.
+!tests/golden/
+!tests/golden/**

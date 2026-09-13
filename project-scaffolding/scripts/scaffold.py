@@ -9,10 +9,66 @@ import sys
 import json
 import shutil
 import subprocess
+from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, field
 from enum import Enum
+
+
+# =============================================================================
+# Version manifest - single source of truth for every dependency version.
+# Refresh with scripts/refresh_versions.py; never hardcode versions below.
+# =============================================================================
+
+MANIFEST_PATH = Path(__file__).resolve().parent.parent / "assets" / "versions.json"
+
+
+def _load_manifest() -> Dict[str, Any]:
+    try:
+        return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"❌ Cannot read version manifest {MANIFEST_PATH}: {error}")
+
+
+VERSIONS = _load_manifest()
+
+
+def v(package: str) -> str:
+    """Return the npm version range for a package from the manifest."""
+    try:
+        return VERSIONS["npm"][package]
+    except KeyError:
+        raise KeyError(
+            f"{package!r} is not in the 'npm' section of {MANIFEST_PATH.name}. "
+            f"Add it there rather than hardcoding a version."
+        ) from None
+
+
+def req(requirement: str) -> str:
+    """Return a full PyPI requirement string, preserving extras.
+
+    req("fastapi")            -> "fastapi>=0.115.0"
+    req("uvicorn[standard]")  -> "uvicorn[standard]>=0.34.0"
+    """
+    name, bracket, extras = requirement.partition("[")
+    try:
+        constraint = VERSIONS["pypi"][name]
+    except KeyError:
+        raise KeyError(
+            f"{name!r} is not in the 'pypi' section of {MANIFEST_PATH.name}. "
+            f"Add it there rather than hardcoding a version."
+        ) from None
+    return f"{name}{bracket}{extras}{constraint}"
+
+
+def manifest_age_days() -> Optional[int]:
+    """Days since the manifest was last refreshed, or None if unparseable."""
+    try:
+        checked = date.fromisoformat(VERSIONS["last_checked"])
+    except (KeyError, ValueError):
+        return None
+    return (date.today() - checked).days
 
 
 class Language(Enum):
@@ -73,8 +129,8 @@ class ProjectConfig:
     version: str = "0.1.0"
 
     # SDK/Runtime
-    node_version: str = "24"
-    python_version: str = "3.14"
+    node_version: str = VERSIONS["runtimes"]["node"]
+    python_version: str = VERSIONS["runtimes"]["python"]
     package_manager: PackageManager = PackageManager.NPM
 
     # Framework options
@@ -168,53 +224,53 @@ class ProjectScaffolder:
         # Package.json
         ext = "tsx" if config.language == Language.TYPESCRIPT else "jsx"
         deps = {
-            "react": "^19.2.0",
-            "react-dom": "^19.2.0",
+            "react": v("react"),
+            "react-dom": v("react-dom"),
         }
         dev_deps = {
-            "@vitejs/plugin-react": "^4.3.0",
-            "vite": "^7.0.0",
+            "@vitejs/plugin-react": v("@vitejs/plugin-react"),
+            "vite": v("vite"),
         }
 
         if config.language == Language.TYPESCRIPT:
-            dev_deps["typescript"] = "^5.8.0"
+            dev_deps["typescript"] = v("typescript")
 
         if config.css_framework == CSSFramework.TAILWIND:
-            dev_deps["tailwindcss"] = "^4.1.0"
+            dev_deps["tailwindcss"] = v("tailwindcss")
 
         if config.eslint:
             dev_deps.update({
-                "eslint": "^9.17.0",
-                "@eslint/js": "^9.17.0",
-                "eslint-plugin-react-hooks": "^5.0.0",
+                "eslint": v("eslint"),
+                "@eslint/js": v("@eslint/js"),
+                "eslint-plugin-react-hooks": v("eslint-plugin-react-hooks"),
             })
             if config.language == Language.TYPESCRIPT:
-                dev_deps["typescript-eslint"] = "^8.18.0"
+                dev_deps["typescript-eslint"] = v("typescript-eslint")
 
         if config.prettier:
-            dev_deps["prettier"] = "^3.5.0"
+            dev_deps["prettier"] = v("prettier")
 
         if config.testing:
             dev_deps.update({
-                "vitest": "^3.0.0",
-                "@testing-library/react": "^16.0.0",
-                "@testing-library/jest-dom": "^6.0.0",
+                "vitest": v("vitest"),
+                "@testing-library/react": v("@testing-library/react"),
+                "@testing-library/jest-dom": v("@testing-library/jest-dom"),
             })
 
         # State management based on features
         if "zustand" in config.features:
-            deps["zustand"] = "^5.0.0"
+            deps["zustand"] = v("zustand")
         if "redux" in config.features:
-            deps["@reduxjs/toolkit"] = "^2.0.0"
-            deps["react-redux"] = "^9.0.0"
+            deps["@reduxjs/toolkit"] = v("@reduxjs/toolkit")
+            deps["react-redux"] = v("react-redux")
 
         # Data fetching
         if "tanstack-query" in config.features:
-            deps["@tanstack/react-query"] = "^5.0.0"
+            deps["@tanstack/react-query"] = v("@tanstack/react-query")
 
         # Routing
         if "react-router" in config.features:
-            deps["react-router-dom"] = "^7.0.0"
+            deps["react-router-dom"] = v("react-router-dom")
 
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "vite",
@@ -282,46 +338,46 @@ class ProjectScaffolder:
             self._create_dirs(path, ["prisma"])
 
         deps = {
-            "next": "^16.0.0",
-            "react": "^19.2.0",
-            "react-dom": "^19.2.0",
+            "next": v("next"),
+            "react": v("react"),
+            "react-dom": v("react-dom"),
         }
         dev_deps = {}
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "@types/node": "^22.0.0",
+                "typescript": v("typescript"),
+                "@types/node": v("@types/node"),
             })
 
         if config.css_framework == CSSFramework.TAILWIND:
-            dev_deps["tailwindcss"] = "^4.1.0"
+            dev_deps["tailwindcss"] = v("tailwindcss")
 
         if config.eslint:
             dev_deps.update({
-                "eslint": "^9.17.0",
-                "eslint-config-next": "^16.0.0",
+                "eslint": v("eslint"),
+                "eslint-config-next": v("eslint-config-next"),
             })
 
         if config.prettier:
-            dev_deps["prettier"] = "^3.5.0"
-            dev_deps["prettier-plugin-tailwindcss"] = "^0.6.0"
+            dev_deps["prettier"] = v("prettier")
+            dev_deps["prettier-plugin-tailwindcss"] = v("prettier-plugin-tailwindcss")
 
         if config.testing:
             dev_deps.update({
-                "vitest": "^3.0.0",
-                "@testing-library/react": "^16.0.0",
-                "@vitejs/plugin-react": "^4.3.0",
+                "vitest": v("vitest"),
+                "@testing-library/react": v("@testing-library/react"),
+                "@vitejs/plugin-react": v("@vitejs/plugin-react"),
             })
 
         # ORM
         if config.orm == ORM.PRISMA:
-            deps["@prisma/client"] = "^6.0.0"
-            dev_deps["prisma"] = "^6.0.0"
+            deps["@prisma/client"] = v("@prisma/client")
+            dev_deps["prisma"] = v("prisma")
 
         # Auth
         if "nextauth" in config.features:
-            deps["next-auth"] = "^4.24.0"
+            deps["next-auth"] = v("next-auth")
 
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "next dev",
@@ -393,26 +449,26 @@ export default [...compat.extends('next/core-web-vitals')];
             "tests",
         ])
 
-        deps = {"vue": "^3.5.0"}
+        deps = {"vue": v("vue")}
         dev_deps = {
-            "@vitejs/plugin-vue": "^5.2.0",
-            "vite": "^7.0.0",
+            "@vitejs/plugin-vue": v("@vitejs/plugin-vue"),
+            "vite": v("vite"),
         }
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "vue-tsc": "^2.2.0",
+                "typescript": v("typescript"),
+                "vue-tsc": v("vue-tsc"),
             })
 
         if "pinia" in config.features:
-            deps["pinia"] = "^2.1.0"
+            deps["pinia"] = v("pinia")
 
         if "vue-router" in config.features:
-            deps["vue-router"] = "^4.2.0"
+            deps["vue-router"] = v("vue-router")
 
         if config.css_framework == CSSFramework.TAILWIND:
-            dev_deps["tailwindcss"] = "^4.1.0"
+            dev_deps["tailwindcss"] = v("tailwindcss")
 
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "vite",
@@ -454,14 +510,14 @@ export default [...compat.extends('next/core-web-vitals')];
         ])
 
         deps = {}
-        dev_deps = {"nuxt": "^3.9.0"}
+        dev_deps = {"nuxt": v("nuxt")}
 
         if config.css_framework == CSSFramework.TAILWIND:
-            dev_deps["@nuxtjs/tailwindcss"] = "^6.10.0"
+            dev_deps["@nuxtjs/tailwindcss"] = v("@nuxtjs/tailwindcss")
 
         if "pinia" in config.features:
-            deps["@pinia/nuxt"] = "^0.5.0"
-            deps["pinia"] = "^2.1.0"
+            deps["@pinia/nuxt"] = v("@pinia/nuxt")
+            deps["pinia"] = v("pinia")
 
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "nuxt dev",
@@ -492,21 +548,21 @@ export default [...compat.extends('next/core-web-vitals')];
 
         deps = {}
         dev_deps = {
-            "@sveltejs/adapter-auto": "^4.0.0",
-            "@sveltejs/kit": "^2.0.0",
-            "svelte": "^5.0.0",
-            "vite": "^7.0.0",
+            "@sveltejs/adapter-auto": v("@sveltejs/adapter-auto"),
+            "@sveltejs/kit": v("@sveltejs/kit"),
+            "svelte": v("svelte"),
+            "vite": v("vite"),
         }
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "svelte-check": "^4.1.0",
-                "tslib": "^2.6.0",
+                "typescript": v("typescript"),
+                "svelte-check": v("svelte-check"),
+                "tslib": v("tslib"),
             })
 
         if config.css_framework == CSSFramework.TAILWIND:
-            dev_deps["tailwindcss"] = "^4.1.0"
+            dev_deps["tailwindcss"] = v("tailwindcss")
 
         package_json = self._create_package_json(config, deps, dev_deps, {
             "dev": "vite dev",
@@ -546,19 +602,19 @@ export default [...compat.extends('next/core-web-vitals')];
         ])
 
         deps = {
-            "@angular/core": "^19.0.0",
-            "@angular/common": "^19.0.0",
-            "@angular/compiler": "^19.0.0",
-            "@angular/platform-browser": "^19.0.0",
-            "@angular/platform-browser-dynamic": "^19.0.0",
-            "@angular/router": "^19.0.0",
-            "rxjs": "^7.8.0",
-            "zone.js": "^0.15.0",
+            "@angular/core": v("@angular/core"),
+            "@angular/common": v("@angular/common"),
+            "@angular/compiler": v("@angular/compiler"),
+            "@angular/platform-browser": v("@angular/platform-browser"),
+            "@angular/platform-browser-dynamic": v("@angular/platform-browser-dynamic"),
+            "@angular/router": v("@angular/router"),
+            "rxjs": v("rxjs"),
+            "zone.js": v("zone.js"),
         }
         dev_deps = {
-            "@angular/cli": "^19.0.0",
-            "@angular/compiler-cli": "^19.0.0",
-            "typescript": "^5.8.0",
+            "@angular/cli": v("@angular/cli"),
+            "@angular/compiler-cli": v("@angular/compiler-cli"),
+            "typescript": v("typescript"),
         }
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -616,7 +672,7 @@ export default [...compat.extends('next/core-web-vitals')];
                     "build": "npx @tailwindcss/cli -i ./css/style.css -o ./css/output.css --minify",
                 },
                 "devDependencies": {
-                    "@tailwindcss/cli": "^4.1.0"
+                    "@tailwindcss/cli": v("@tailwindcss/cli")
                 }
             }
             self._write_json(path / "package.json", package_json)
@@ -630,7 +686,7 @@ export default [...compat.extends('next/core-web-vitals')];
                     "dev": "npx live-server",
                 },
                 "devDependencies": {
-                    "live-server": "^1.2.2"
+                    "live-server": v("live-server")
                 }
             }
             self._write_json(path / "package.json", package_json)
@@ -727,54 +783,54 @@ Thumbs.db
         ])
 
         deps = {
-            "express": "^5.0.0",
-            "cors": "^2.8.0",
-            "helmet": "^7.1.0",
-            "morgan": "^1.10.0",
-            "dotenv": "^16.3.0",
+            "express": v("express"),
+            "cors": v("cors"),
+            "helmet": v("helmet"),
+            "morgan": v("morgan"),
+            "dotenv": v("dotenv"),
         }
         dev_deps = {}
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "@types/node": "^22.0.0",
-                "@types/express": "^5.0.0",
-                "@types/cors": "^2.8.0",
-                "@types/morgan": "^1.9.0",
-                "ts-node": "^10.9.0",
-                "tsx": "^4.6.0",
-                "nodemon": "^3.0.0",
+                "typescript": v("typescript"),
+                "@types/node": v("@types/node"),
+                "@types/express": v("@types/express"),
+                "@types/cors": v("@types/cors"),
+                "@types/morgan": v("@types/morgan"),
+                "ts-node": v("ts-node"),
+                "tsx": v("tsx"),
+                "nodemon": v("nodemon"),
             })
 
         if config.orm == ORM.PRISMA:
-            deps["@prisma/client"] = "^6.0.0"
-            dev_deps["prisma"] = "^6.0.0"
+            deps["@prisma/client"] = v("@prisma/client")
+            dev_deps["prisma"] = v("prisma")
         elif config.orm == ORM.TYPEORM:
-            deps["typeorm"] = "^0.3.0"
-            deps["reflect-metadata"] = "^0.1.0"
+            deps["typeorm"] = v("typeorm")
+            deps["reflect-metadata"] = v("reflect-metadata")
         elif config.orm == ORM.SEQUELIZE:
-            deps["sequelize"] = "^6.35.0"
+            deps["sequelize"] = v("sequelize")
 
         if config.database == Database.POSTGRESQL:
-            deps["pg"] = "^8.11.0"
+            deps["pg"] = v("pg")
         elif config.database == Database.MYSQL:
-            deps["mysql2"] = "^3.6.0"
+            deps["mysql2"] = v("mysql2")
         elif config.database == Database.MONGODB:
-            deps["mongoose"] = "^8.0.0"
+            deps["mongoose"] = v("mongoose")
 
         if "zod" in config.features:
-            deps["zod"] = "^3.22.0"
+            deps["zod"] = v("zod")
 
         if "swagger" in config.features:
-            deps["swagger-ui-express"] = "^5.0.0"
-            deps["swagger-jsdoc"] = "^6.2.0"
+            deps["swagger-ui-express"] = v("swagger-ui-express")
+            deps["swagger-jsdoc"] = v("swagger-jsdoc")
 
         if config.testing:
             dev_deps.update({
-                "vitest": "^3.0.0",
-                "supertest": "^7.0.0",
-                "@types/supertest": "^6.0.0",
+                "vitest": v("vitest"),
+                "supertest": v("supertest"),
+                "@types/supertest": v("@types/supertest"),
             })
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -813,27 +869,27 @@ Thumbs.db
         ])
 
         deps = {
-            "@nestjs/common": "^11.0.0",
-            "@nestjs/core": "^11.0.0",
-            "@nestjs/platform-express": "^11.0.0",
-            "reflect-metadata": "^0.1.0",
-            "rxjs": "^7.8.0",
+            "@nestjs/common": v("@nestjs/common"),
+            "@nestjs/core": v("@nestjs/core"),
+            "@nestjs/platform-express": v("@nestjs/platform-express"),
+            "reflect-metadata": v("reflect-metadata"),
+            "rxjs": v("rxjs"),
         }
         dev_deps = {
-            "@nestjs/cli": "^11.0.0",
-            "@nestjs/schematics": "^11.0.0",
-            "@types/node": "^22.0.0",
-            "@types/express": "^5.0.0",
-            "typescript": "^5.8.0",
-            "ts-node": "^10.9.0",
+            "@nestjs/cli": v("@nestjs/cli"),
+            "@nestjs/schematics": v("@nestjs/schematics"),
+            "@types/node": v("@types/node"),
+            "@types/express": v("@types/express"),
+            "typescript": v("typescript"),
+            "ts-node": v("ts-node"),
         }
 
         if config.testing:
             dev_deps.update({
-                "@nestjs/testing": "^11.0.0",
-                "jest": "^29.7.0",
-                "@types/jest": "^29.5.0",
-                "ts-jest": "^29.1.0",
+                "@nestjs/testing": v("@nestjs/testing"),
+                "jest": v("jest"),
+                "@types/jest": v("@types/jest"),
+                "ts-jest": v("ts-jest"),
             })
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -890,55 +946,55 @@ Thumbs.db
 
         # Requirements
         requirements = [
-            "fastapi>=0.115.0",
-            "uvicorn[standard]>=0.34.0",
-            "pydantic>=2.10.0",
-            "pydantic-settings>=2.1.0",
-            "python-dotenv>=1.0.0",
+            req("fastapi"),
+            req("uvicorn[standard]"),
+            req("pydantic"),
+            req("pydantic-settings"),
+            req("python-dotenv"),
         ]
 
         dev_requirements = []
 
         if config.orm == ORM.SQLALCHEMY:
             requirements.extend([
-                "sqlalchemy>=2.0.0",
-                "alembic>=1.13.0",
+                req("sqlalchemy"),
+                req("alembic"),
             ])
             if config.database == Database.POSTGRESQL:
-                requirements.append("asyncpg>=0.29.0")
-                requirements.append("psycopg2-binary>=2.9.0")
+                requirements.append(req("asyncpg"))
+                requirements.append(req("psycopg2-binary"))
             elif config.database == Database.MYSQL:
-                requirements.append("aiomysql>=0.2.0")
+                requirements.append(req("aiomysql"))
             elif config.database == Database.SQLITE:
-                requirements.append("aiosqlite>=0.19.0")
+                requirements.append(req("aiosqlite"))
         elif config.orm == ORM.SQLMODEL:
-            requirements.append("sqlmodel>=0.0.14")
+            requirements.append(req("sqlmodel"))
 
         if "jwt" in config.features:
             requirements.extend([
-                "python-jose[cryptography]>=3.3.0",
-                "passlib[bcrypt]>=1.7.0",
+                req("python-jose[cryptography]"),
+                req("passlib[bcrypt]"),
             ])
 
         if "celery" in config.features:
             requirements.extend([
-                "celery>=5.3.0",
-                "redis>=5.0.0",
+                req("celery"),
+                req("redis"),
             ])
 
         if config.pytest:
             dev_requirements.extend([
-                "pytest>=8.0.0",
-                "pytest-asyncio>=0.23.0",
-                "pytest-cov>=4.1.0",
-                "httpx>=0.28.0",
+                req("pytest"),
+                req("pytest-asyncio"),
+                req("pytest-cov"),
+                req("httpx"),
             ])
 
         if config.ruff:
-            dev_requirements.append("ruff>=0.9.0")
+            dev_requirements.append(req("ruff"))
 
         if config.mypy:
-            dev_requirements.append("mypy>=1.14.0")
+            dev_requirements.append(req("mypy"))
 
         # Write requirements
         self._write_file(path / "requirements.txt", "\n".join(requirements))
@@ -988,22 +1044,22 @@ Thumbs.db
         ])
 
         requirements = [
-            "django>=5.1.0",
-            "python-dotenv>=1.0.0",
-            "django-environ>=0.11.0",
+            req("django"),
+            req("python-dotenv"),
+            req("django-environ"),
         ]
 
         if "drf" in config.features:
-            requirements.append("djangorestframework>=3.14.0")
+            requirements.append(req("djangorestframework"))
 
         if config.database == Database.POSTGRESQL:
-            requirements.append("psycopg2-binary>=2.9.0")
+            requirements.append(req("psycopg2-binary"))
 
         if "celery" in config.features:
             requirements.extend([
-                "celery>=5.3.0",
-                "django-celery-beat>=2.5.0",
-                "redis>=5.0.0",
+                req("celery"),
+                req("django-celery-beat"),
+                req("redis"),
             ])
 
         self._write_file(path / "requirements.txt", "\n".join(requirements))
@@ -1040,12 +1096,12 @@ Thumbs.db
         ])
 
         requirements = [
-            "flask>=3.0.0",
-            "python-dotenv>=1.0.0",
+            req("flask"),
+            req("python-dotenv"),
         ]
 
         if config.orm == ORM.SQLALCHEMY:
-            requirements.append("flask-sqlalchemy>=3.1.0")
+            requirements.append(req("flask-sqlalchemy"))
 
         self._write_file(path / "requirements.txt", "\n".join(requirements))
 
@@ -1095,18 +1151,18 @@ Thumbs.db
 
         deps = {}
         dev_deps = {
-            "typescript": "^5.8.0",
-            "tsup": "^8.0.0",
+            "typescript": v("typescript"),
+            "tsup": v("tsup"),
         }
 
         if config.testing:
-            dev_deps["vitest"] = "^3.0.0"
+            dev_deps["vitest"] = v("vitest")
 
         if config.eslint:
             dev_deps.update({
-                "eslint": "^9.17.0",
-                "@eslint/js": "^9.17.0",
-                "typescript-eslint": "^8.18.0",
+                "eslint": v("eslint"),
+                "@eslint/js": v("@eslint/js"),
+                "typescript-eslint": v("typescript-eslint"),
             })
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -1161,8 +1217,8 @@ Thumbs.db
         ])
 
         requirements = [
-            "typer[all]>=0.9.0",
-            "rich>=13.7.0",
+            req("typer[all]"),
+            req("rich"),
         ]
 
         self._write_file(path / "requirements.txt", "\n".join(requirements))
@@ -1182,17 +1238,17 @@ Thumbs.db
         ])
 
         deps = {
-            "commander": "^13.0.0",
-            "chalk": "^5.3.0",
-            "ora": "^8.0.0",
+            "commander": v("commander"),
+            "chalk": v("chalk"),
+            "ora": v("ora"),
         }
         dev_deps = {}
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "@types/node": "^22.0.0",
-                "tsup": "^8.0.0",
+                "typescript": v("typescript"),
+                "@types/node": v("@types/node"),
+                "tsup": v("tsup"),
             })
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -1225,14 +1281,14 @@ Thumbs.db
 
         deps = {}
         dev_deps = {
-            "electron": "^35.0.0",
-            "electron-builder": "^24.9.0",
+            "electron": v("electron"),
+            "electron-builder": v("electron-builder"),
         }
 
         if config.language == Language.TYPESCRIPT:
             dev_deps.update({
-                "typescript": "^5.8.0",
-                "@types/node": "^22.0.0",
+                "typescript": v("typescript"),
+                "@types/node": v("@types/node"),
             })
 
         package_json = self._create_package_json(config, deps, dev_deps, {
@@ -1270,7 +1326,7 @@ Thumbs.db
                 "test": "turbo test",
             },
             "devDependencies": {
-                "turbo": "^2.0.0",
+                "turbo": v("turbo"),
             }
         }
         self._write_json(path / "package.json", package_json)
@@ -2725,14 +2781,14 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0.0",
-    "pytest-cov>=4.1.0",
-    "ruff>=0.9.0",
-    "mypy>=1.14.0",
+    "{req('pytest')}",
+    "{req('pytest-cov')}",
+    "{req('ruff')}",
+    "{req('mypy')}",
 ]
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["{req('setuptools')}", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -2776,15 +2832,15 @@ authors = [{{name = "{config.author}"}}]
 readme = "README.md"
 requires-python = ">={config.python_version}"
 dependencies = [
-    "typer[all]>=0.9.0",
-    "rich>=13.7.0",
+    "{req('typer[all]')}",
+    "{req('rich')}",
 ]
 
 [project.scripts]
 {config.name} = "{package_name}.cli:app"
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["{req('setuptools')}", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -3426,9 +3482,39 @@ document.addEventListener('DOMContentLoaded', () => {
 """
 
 
+def print_version_status() -> int:
+    """Report how stale the version manifest is, for the skill's freshness check."""
+    age = manifest_age_days()
+    npm_count = len(VERSIONS.get("npm", {}))
+    pypi_count = len(VERSIONS.get("pypi", {}))
+    held = VERSIONS.get("hold", {})
+
+    print(f"Manifest      : {MANIFEST_PATH}")
+    print(f"Last checked  : {VERSIONS.get('last_checked', 'unknown')}"
+          + (f" ({age} days ago)" if age is not None else ""))
+    print(f"Tracked       : {npm_count} npm, {pypi_count} pypi")
+    print(f"Runtimes      : " + ", ".join(f"{k}={v}" for k, v in VERSIONS.get("runtimes", {}).items()))
+    if held:
+        print(f"Held back     : " + ", ".join(f"{k} ({r})" for k, r in held.items()))
+
+    if age is None:
+        print("\nStatus: UNKNOWN - manifest has no readable last_checked date.")
+    elif age > 90:
+        print(f"\nStatus: STALE ({age}d). Refresh before recommending versions:")
+        print("  python3 scripts/refresh_versions.py")
+    elif age > 30:
+        print(f"\nStatus: AGING ({age}d). Mention this when version choices matter.")
+    else:
+        print(f"\nStatus: FRESH ({age}d).")
+    return 0
+
+
 def main():
     """Main entry point for CLI usage."""
     import argparse
+
+    if "--version-status" in sys.argv:
+        return print_version_status()
 
     parser = argparse.ArgumentParser(
         description="Create a new project with IDE-grade configuration",
