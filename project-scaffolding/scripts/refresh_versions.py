@@ -46,7 +46,7 @@ class Candidate(NamedTuple):
 
 class Decision(NamedTuple):
     """What to do about a candidate."""
-    action: str              # "bump" | "keep" | "review"
+    action: str              # "bump" | "keep" | "review" | "hold"
     new_range: Optional[str] # replacement constraint when action == "bump"
     reason: str
     # For a held "review", the in-series update that is safe to take meanwhile,
@@ -182,9 +182,10 @@ def decide_bump(candidate: Candidate, holds: Dict[str, str]) -> Decision:
         "keep"   - leave the manifest alone
         "review" - surface it to a human; a major bump may invalidate the
                    template source in scaffold.py, not just the version number
+        "hold"   - leave the manifest alone, but report it so the hold is revisited
     """
     if candidate.package in holds:
-        return Decision("keep", None, f"held: {holds[candidate.package]}")
+        return Decision("hold", None, holds[candidate.package])
 
     new_range = rebuild_range(candidate.current_range, candidate.latest_version)
     if new_range == candidate.current_range:
@@ -229,7 +230,7 @@ def decide_bump(candidate: Candidate, holds: Dict[str, str]) -> Decision:
 # =============================================================================
 
 def build_report(decisions):
-    lines, counts = [], {"bump": 0, "keep": 0, "review": 0, "error": 0}
+    lines, counts = [], {"bump": 0, "keep": 0, "review": 0, "hold": 0, "error": 0}
     for candidate, decision in decisions:
         if candidate.error:
             counts["error"] += 1
@@ -245,6 +246,11 @@ def build_report(decisions):
             lines.append(
                 f"  !!  {candidate.package:<34} {candidate.current_range:<14} => "
                 f"{candidate.latest_version}  ({decision.reason}){alternative}"
+            )
+        elif decision.action == "hold":
+            lines.append(
+                f"  ==  {candidate.package:<34} {candidate.current_range:<14} "
+                f"latest {candidate.latest_version}  (held: {decision.reason})"
             )
     return lines, counts
 
@@ -276,7 +282,7 @@ def main() -> int:
 
     lines, counts = build_report(decisions)
     print("\n".join(lines) if lines else "  (no changes)")
-    print(f"\nbump={counts['bump']}  review={counts['review']}  "
+    print(f"\nbump={counts['bump']}  review={counts['review']}  hold={counts['hold']}  "
           f"keep={counts['keep']}  unreachable={counts['error']}")
 
     if not args.apply:

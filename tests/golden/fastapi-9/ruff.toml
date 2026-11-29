@@ -16,3 +16,4 @@ ignore = ["E501"]
 
 [lint.isort]
 known-first-party = ["app"]
+known-third-party = ["alembic"]

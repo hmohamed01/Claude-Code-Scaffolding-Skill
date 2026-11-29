@@ -24,7 +24,8 @@ For each package on a `!!` line:
    - Templates affected → update the template methods *in the same change* as the version bump.
      Never land one without the other.
    - Ecosystem not ready (peer deps, plugin lag) → add to `hold` in the manifest with a reason.
-4. **Re-run** `verify_scaffold.py --compare`, read the diff, then `--snapshot` to re-baseline.
+4. **Re-run** `verify_scaffold.py --install --compare --only <affected types>`, read the diff,
+   then `--snapshot` to re-baseline.
 
 ## Package → Template Map
 
@@ -50,13 +51,13 @@ For each package on a `!!` line:
 ## The 0.x Trap
 
 Semantic versioning treats `0.x` specially: for a pre-1.0 package, a **minor** bump is the
-breaking one. `fastapi`, `sqlmodel`, `uvicorn`, `ruff`, and `asyncpg` are all `0.x` in the current
-manifest.
+breaking one, and for `0.0.x` every patch is. The refresher accounts for this. It reports those
+moves as `!!` lines with the reason `0.x minor` or `0.0.x patch`, and its `[safe now: X]`
+suggestion for a `0.x` package stays inside the current minor. A `0.0.x` package never gets one.
 
-`is_major_bump()` compares only the leading component, so it will **not** flag `0.115 -> 0.141` as
-major even though that range can contain breaking changes. When reviewing a `0.x` package, treat a
-minor bump with the same care as a major one, and check the template map above regardless of what
-the refresher reported.
+Treat these lines exactly like majors and run the procedure above before `--include-review`. The
+manifest's `0.x` packages include core Python dependencies the templates import directly, so these
+lines come up on most refreshes.
 
 ## Holds
 
@@ -70,4 +71,6 @@ pin becomes unexplainable within months:
 }
 ```
 
-Revisit holds whenever Path A runs — a hold whose reason has expired is just a stale pin.
+A hold blocks every update to the package, in-series patches included, so an expired hold costs
+fixes as well as features. Every refresh report lists held packages as `==` lines with the latest
+available version, so revisit them whenever Path A runs.

@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   advances within the series it already pins, so a deferred major no longer freezes its patches.
 - Example tests for react, nextjs, express and nestjs, so `npm test` passes on a fresh project.
 - `packageManager` field and an example workspace package for monorepos (turbo 2.x requires both).
+- `--install` now covers Python projects. Each gets a fresh virtualenv on the manifest's target
+  Python (`--python` overrides), installs its requirements, then runs a Django system check or an
+  entry-point import, plus `ruff check` and `pytest` when installed. It found two FastAPI template
+  defects, logged in `observations.md`.
+- `==` lines in the `refresh_versions.py` report list held packages with the latest available
+  version and the recorded reason, so holds can actually be revisited.
+- "Start Here" step in the maintainer skill: shows manifest age and open observations, so the
+  path with work is chosen first.
 
 - `project-scaffolding/assets/versions.json` — single source of truth for every dependency
   version, replacing 170 literals previously scattered through `scaffold.py`.
@@ -62,8 +70,29 @@ Thirteen pre-existing defects in generated projects, all found by install-based 
   configs replaced with `import.meta.url` resolution.
 - **tsconfig** — `baseUrl` is deprecated in TypeScript 6 (TS5101); removed.
 
+- **fastapi** — pytest was a dev dependency but no test existed, so `pytest` exited 5 on a fresh
+  project. Projects with pytest now get a health-check test, `tests/__init__.py` so plain
+  `pytest` can import `app`, and an explicit `asyncio_default_fixture_loop_scope`.
+- **fastapi (SQLAlchemy)** — `alembic/env.py` failed the project's own `ruff check` (I001).
+  Imports are sorted, and `ruff.toml` declares `alembic` third-party, since ruff counts the
+  project's `alembic/` folder as first-party.
+
 13 of 14 JS project types now install, build, lint and test cleanly. Angular installs but its CLI
 requires Node >=24.15.0, which is above the Node 24.9 used for verification.
+
+Maintainer tooling:
+
+- **`verify_scaffold.py --install`** ran in the tree that `--compare` and `--snapshot` read, so
+  `node_modules` and lockfiles showed up as diffs and could be snapshotted into `tests/golden`.
+  Installs now run in a copy.
+- **`verify_scaffold.py`** failure summaries now keep `file:line:col:` diagnostics, which tools
+  like ruff print without any error keyword.
+- **Maintainer SKILL.md** — Path A called `scripts/verify_scaffold.py` from `project-scaffolding/`,
+  where it does not exist; every command now runs from the repository root. The baseline staging
+  check counted changed files instead of all tracked files.
+- **Repackaging** used `zip -r`, which never removes deleted files from an existing package; it
+  now uses `zip -r -FS`.
+- **`template-drift.md`** said the refresher does not flag `0.x` minor bumps; it does.
 
 ### Changed
 

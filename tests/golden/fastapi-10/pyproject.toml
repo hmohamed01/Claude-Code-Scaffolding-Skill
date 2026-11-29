@@ -16,3 +16,6 @@ select = ["E", "F", "I", "N", "W", "UP"]
 [tool.mypy]
 python_version = "3.14"
 strict = true
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

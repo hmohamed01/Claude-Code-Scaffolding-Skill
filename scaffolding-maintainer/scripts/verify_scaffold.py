@@ -6,6 +6,7 @@ Run after any edit to scaffold.py or versions.json.
     python3 verify_scaffold.py             # generate all types, validate configs
     python3 verify_scaffold.py --snapshot  # record current output as golden baseline
     python3 verify_scaffold.py --compare   # diff current output against the baseline
+    python3 verify_scaffold.py --install   # also install every project and run its checks
 
 --compare is the safety net for refactors: a change that should not alter generated
 output must produce an empty diff. An unexplained diff means investigate, not re-snapshot.
@@ -14,6 +15,7 @@ output must produce an empty diff. An unexplained diff means investigate, not re
 import argparse
 import filecmp
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,7 @@ from typing import Optional
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SCAFFOLD = REPO_ROOT / "project-scaffolding" / "scripts" / "scaffold.py"
 DEFAULT_GOLDEN = REPO_ROOT / "tests" / "golden"
+MANIFEST = REPO_ROOT / "project-scaffolding" / "assets" / "versions.json"
 
 # Representative flag combinations covering every implemented creator and the
 # optional branches (database, orm, docker, ci, features) inside them.
@@ -97,50 +100,135 @@ def _salient(output: str, limit: int = 8) -> list:
     """Pick the lines that explain a failure, not just the last lines printed.
 
     Stack traces and progress spinners crowd out the actual cause, so prefer
-    lines that name an error and fall back to the tail only when none match.
+    lines that name an error or a file:line:col location, and fall back to the
+    first lines only when none match.
     """
     lines = [l.rstrip() for l in output.splitlines() if l.strip()]
     markers = ("error", "Error:", "ERESOLVE", "peer ", "Could not resolve",
                "not found", "Cannot find", "failed", "✖")
     noise = ("    at ", "npm error A complete log", "npm error For a full report")
+    location = re.compile(r"^\S+:\d+:\d+:")
     picked = [l for l in lines
-              if any(m in l for m in markers) and not any(l.lstrip().startswith(n.strip()) for n in noise)]
+              if (any(m in l for m in markers) or location.match(l))
+              and not any(l.lstrip().startswith(n.strip()) for n in noise)]
     return (picked or lines)[:limit]
 
 
-def install_and_check(root: Path, only: Optional[list] = None) -> list:
-    """Install each JS project and run its build/lint/test scripts.
+def target_python() -> str:
+    """Find the interpreter for the Python version the manifest targets.
+
+    Generated projects declare requires-python from the manifest, so an older
+    interpreter fails installs that succeed for users on the target version.
+    """
+    version = json.loads(MANIFEST.read_text(encoding="utf-8"))["runtimes"]["python"]
+    interpreter = shutil.which(f"python{version}")
+    if not interpreter:
+        raise SystemExit(f"FAIL: python{version}, the manifest's target, is not on PATH. "
+                         "Install it or pass --python.")
+    return interpreter
+
+
+def run_checks(project: Path, checks: list) -> list:
+    """Run (label, command) pairs in the project directory, reporting each."""
+    problems = []
+    for label, command in checks:
+        run = subprocess.run(command, cwd=project, capture_output=True, text=True)
+        print(f"    {label}: {'ok' if run.returncode == 0 else 'FAILED'}", flush=True)
+        if run.returncode != 0:
+            problems.append(f"{project.name}: {label} failed\n    "
+                            + "\n    ".join(_salient(run.stdout + run.stderr)))
+    return problems
+
+
+def check_node_project(project: Path) -> list:
+    """npm install, then run whichever of build/lint/test the project defines."""
+    scripts = json.loads((project / "package.json").read_text()).get("scripts", {})
+    print(f"  {project.name}: installing...", flush=True)
+    result = subprocess.run(["npm", "install", "--no-fund", "--no-audit"],
+                            cwd=project, capture_output=True, text=True)
+    if result.returncode != 0:
+        return [f"{project.name}: npm install failed\n    "
+                + "\n    ".join(_salient(result.stdout + result.stderr))]
+    checks = []
+    for script in ("build", "lint", "test"):
+        if script not in scripts:
+            continue
+        command = ["npm", "run", script]
+        if script == "test" and "vitest" in scripts["test"]:
+            command = ["npx", "--no-install", "vitest", "run"]
+        checks.append((script, command))
+    return run_checks(project, checks)
+
+
+def python_checks(project: Path, venv_python: str) -> list:
+    """Decide what an installed Python project must pass, as (label, command) pairs.
+
+    Commands run in order from the project directory. Run installed tools through
+    the project's own interpreter, e.g. ("lint", [venv_python, "-m", "ruff", "check", "."]),
+    so they resolve from its virtualenv rather than whatever is on PATH.
+
+    Each check is chosen by what the project contains, not by its type name. Importing
+    the entry point catches the most common template defect, an import of a package
+    nobody declared, even in projects that ship no tests.
+    """
+    venv_bin = Path(venv_python).parent
+    checks = []
+    if (project / "manage.py").is_file():
+        checks.append(("django check", [venv_python, "manage.py", "check"]))
+    for entry_file, module in (("app/main.py", "app.main"), ("run.py", "run")):
+        if (project / entry_file).is_file():
+            checks.append((f"import {module}", [venv_python, "-c", f"import {module}"]))
+    if (venv_bin / "ruff").is_file():
+        checks.append(("lint", [venv_python, "-m", "ruff", "check", "--output-format", "concise", "."]))
+    if (venv_bin / "pytest").is_file():
+        checks.append(("test", [str(venv_bin / "pytest"), "-q"]))
+    return checks
+
+
+def check_python_project(project: Path, interpreter: str) -> list:
+    """Install into a fresh virtualenv, then run python_checks()."""
+    print(f"  {project.name}: installing...", flush=True)
+    venv_python = str(project / ".venv" / "bin" / "python")
+    requirement_files = [name for name in ("requirements.txt", "requirements-dev.txt")
+                         if (project / name).is_file()]
+    install_target = ([argument for name in requirement_files for argument in ("-r", name)]
+                      if requirement_files else ["-e", ".[dev]"])
+    setup_steps = [
+        ("venv", [interpreter, "-m", "venv", ".venv"]),
+        ("pip install", [venv_python, "-m", "pip", "install", "--quiet",
+                         "--disable-pip-version-check", *install_target]),
+    ]
+    for label, command in setup_steps:
+        result = subprocess.run(command, cwd=project, capture_output=True, text=True)
+        if result.returncode != 0:
+            return [f"{project.name}: {label} failed\n    "
+                    + "\n    ".join(_salient(result.stdout + result.stderr))]
+    return run_checks(project, python_checks(project, venv_python))
+
+
+def install_and_check(root: Path, only: Optional[list] = None,
+                      python: Optional[str] = None) -> list:
+    """Install each generated project and run its checks.
 
     Generation checks catch malformed files; they cannot catch a template that
     imports a package nobody declared. Only an install finds those, so this is
     the mode that verifies what a user actually receives.
     """
+    projects = [project for project in sorted(root.iterdir())
+                if not only or any(project.name.startswith(o) for o in only)]
+    python_projects = [project for project in projects
+                       if not (project / "package.json").is_file()
+                       and any((project / name).is_file()
+                               for name in ("requirements.txt", "pyproject.toml"))]
+    interpreter = (python or target_python()) if python_projects else None
+    if interpreter:
+        print(f"  Python projects use {interpreter}", flush=True)
     problems = []
-    for project in sorted(root.iterdir()):
-        manifest = project / "package.json"
-        if manifest.is_file():
-            if only and not any(project.name.startswith(o) for o in only):
-                continue
-            scripts = json.loads(manifest.read_text()).get("scripts", {})
-            print(f"  {project.name}: installing...", flush=True)
-            result = subprocess.run(["npm", "install", "--no-fund", "--no-audit"],
-                                    cwd=project, capture_output=True, text=True)
-            if result.returncode != 0:
-                problems.append(f"{project.name}: npm install failed\n    "
-                                + "\n    ".join(_salient(result.stdout + result.stderr)))
-                continue
-            for script in ("build", "lint", "test"):
-                if script not in scripts:
-                    continue
-                command = ["npm", "run", script]
-                if script == "test":
-                    command = ["npx", "--no-install", "vitest", "run"] if "vitest" in scripts["test"] else command
-                run = subprocess.run(command, cwd=project, capture_output=True, text=True)
-                status = "ok" if run.returncode == 0 else "FAILED"
-                print(f"    {script}: {status}", flush=True)
-                if run.returncode != 0:
-                    problems.append(f"{project.name}: npm run {script} failed\n    "
-                                    + "\n    ".join(_salient(run.stdout + run.stderr)))
+    for project in projects:
+        if (project / "package.json").is_file():
+            problems += check_node_project(project)
+        elif project in python_projects:
+            problems += check_python_project(project, interpreter)
     return problems
 
 
@@ -170,9 +258,12 @@ def main() -> int:
     parser.add_argument("--scaffold", type=Path, default=DEFAULT_SCAFFOLD, help="Path to scaffold.py")
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Golden baseline directory")
     parser.add_argument("--install", action="store_true",
-                        help="Also npm install each JS project and run its build/lint/test scripts (slow)")
+                        help="Also install each JS and Python project and run its checks (slow)")
     parser.add_argument("--only", nargs="+", metavar="PREFIX",
                         help="With --install, limit to projects whose name starts with these prefixes")
+    parser.add_argument("--python", metavar="PATH",
+                        help="With --install, the interpreter for Python projects "
+                             "(default: python<version> from the manifest's runtimes)")
     args = parser.parse_args()
 
     if not args.scaffold.exists():
@@ -180,7 +271,8 @@ def main() -> int:
         return 1
 
     with tempfile.TemporaryDirectory() as temporary:
-        workspace = Path(temporary)
+        workspace = Path(temporary) / "generated"
+        workspace.mkdir()
         print(f"Generating {len(MATRIX)} project configurations...")
         failures = generate_all(args.scaffold, workspace)
         if failures:
@@ -197,8 +289,12 @@ def main() -> int:
         print("  all configs valid")
 
         if args.install:
-            print("Deep verification (install + build + lint + test)...")
-            deep = install_and_check(workspace, args.only)
+            print("Deep verification (install + project checks)...")
+            # Installs write node_modules, lockfiles and .venv; a copy keeps them
+            # out of the tree that --compare and --snapshot read.
+            install_root = Path(temporary) / "installed"
+            shutil.copytree(workspace, install_root)
+            deep = install_and_check(install_root, args.only, args.python)
             if deep:
                 print(f"\nFAIL: {len(deep)} install/script problem(s):")
                 print("\n".join(f"  {d}" for d in deep))

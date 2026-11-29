@@ -237,9 +237,11 @@ Template methods return strings with file contents. To customize:
 After any changes, repackage the affected `.skill` file at the repo root:
 
 ```bash
-cd project-scaffolding   && zip -r ../project-scaffolding.skill   SKILL.md scripts/ references/ assets/
-cd scaffolding-maintainer && zip -r ../scaffolding-maintainer.skill SKILL.md scripts/ references/
+(cd project-scaffolding && zip -r -FS ../project-scaffolding.skill SKILL.md scripts/ references/ assets/ -x '*.DS_Store' '*/__pycache__/*')
+(cd scaffolding-maintainer && zip -r -FS ../scaffolding-maintainer.skill SKILL.md scripts/ references/ -x '*.DS_Store' '*/__pycache__/*')
 ```
+
+`-FS` syncs each archive with the files on disk, so deleted files leave the package too.
 
 **`assets/` must be included** in the base skill package — `scaffold.py` reads
 `assets/versions.json` at import and exits with a missing-manifest error without it.

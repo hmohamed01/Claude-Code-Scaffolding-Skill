@@ -91,11 +91,14 @@ requirements = [req("fastapi"), req("uvicorn[standard]"), req("pydantic")]
 Add the new type to `MATRIX`, including a second entry if it has meaningful optional branches
 (database, ORM, language toggle). A type absent from the matrix is a type nothing tests.
 
+For a Python type whose entry point is not `app/main.py`, `run.py` or `manage.py`, add it to
+`python_checks()` as well; otherwise `--install` installs the project but never imports it.
+
 ## Landing a Change
 
 ```bash
-python3 scaffolding-maintainer/scripts/verify_scaffold.py            # generates + validates
-python3 scaffolding-maintainer/scripts/verify_scaffold.py --compare  # what changed vs baseline
+python3 scaffolding-maintainer/scripts/verify_scaffold.py --install --only <changed types>  # installs + checks
+python3 scaffolding-maintainer/scripts/verify_scaffold.py --compare                         # what changed vs baseline
 ```
 
 Read the `--compare` diff as the review artifact — it shows exactly what users will now receive.

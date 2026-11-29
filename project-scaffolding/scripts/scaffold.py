@@ -1060,9 +1060,14 @@ Thumbs.db
             self._write_file(path / "alembic.ini", self._alembic_ini(config))
             self._write_file(path / "alembic/env.py", self._alembic_env(config))
 
+        if config.pytest:
+            self._write_file(path / "tests/__init__.py", "")
+            self._write_file(path / "tests/test_health.py", self._fastapi_example_test())
+
         # Ruff config
         if config.ruff:
-            self._write_file(path / "ruff.toml", self._ruff_config())
+            self._write_file(path / "ruff.toml",
+                             self._ruff_config(uses_alembic=config.orm == ORM.SQLALCHEMY))
 
         # Docker
         if config.docker:
@@ -2532,6 +2537,10 @@ export class AppService {
 """
 
     def _fastapi_pyproject(self, config: ProjectConfig) -> str:
+        pytest_section = """
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+""" if config.pytest else ""
         return f"""[project]
 name = "{config.name}"
 version = "{config.version}"
@@ -2550,7 +2559,7 @@ select = ["E", "F", "I", "N", "W", "UP"]
 [tool.mypy]
 python_version = "{config.python_version}"
 strict = true
-"""
+{pytest_section}"""
 
     def _fastapi_main(self, config: ProjectConfig) -> str:
         return """from fastapi import FastAPI
@@ -2582,6 +2591,20 @@ async def health_check():
 @app.get("/")
 async def root():
     return {"message": "Welcome to the API"}
+"""
+
+    def _fastapi_example_test(self) -> str:
+        return """from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_check() -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "healthy"}
 """
 
     def _fastapi_config(self, config: ProjectConfig) -> str:
@@ -2673,10 +2696,11 @@ datefmt = %H:%M:%S
 
     def _alembic_env(self, config: ProjectConfig) -> str:
         return """from logging.config import fileConfig
+
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-from alembic import context
 
 from app.core.config import settings
 from app.db.base import Base
@@ -2730,7 +2754,10 @@ else:
     run_migrations_online()
 """
 
-    def _ruff_config(self) -> str:
+    def _ruff_config(self, uses_alembic: bool = False) -> str:
+        # Ruff counts every top-level directory as first-party, so the project's own
+        # alembic/ migrations folder would otherwise claim the alembic package.
+        alembic_line = 'known-third-party = ["alembic"]\n' if uses_alembic else ""
         return """line-length = 100
 target-version = "py314"
 
@@ -2749,7 +2776,7 @@ ignore = ["E501"]
 
 [lint.isort]
 known-first-party = ["app"]
-"""
+""" + alembic_line
 
     def _fastapi_dockerfile(self, config: ProjectConfig) -> str:
         return f"""FROM python:{config.python_version}-slim as builder
