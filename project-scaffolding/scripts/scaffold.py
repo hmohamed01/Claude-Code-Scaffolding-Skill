@@ -1029,7 +1029,7 @@ Thumbs.db
                 req("pytest"),
                 req("pytest-asyncio"),
                 req("pytest-cov"),
-                req("httpx"),
+                req("httpx2"),
             ])
 
         if config.ruff:
@@ -2608,18 +2608,17 @@ def test_health_check() -> None:
 """
 
     def _fastapi_config(self, config: ProjectConfig) -> str:
-        return f"""from pydantic_settings import BaseSettings
+        return f"""from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env")
+
     PROJECT_NAME: str = "{config.name}"
     VERSION: str = "{config.version}"
     API_V1_STR: str = "/api/v1"
 
     DATABASE_URL: str = "sqlite:///./app.db"
-
-    class Config:
-        env_file = ".env"
 
 
 settings = Settings()

@@ -76,6 +76,11 @@ Thirteen pre-existing defects in generated projects, all found by install-based 
 - **fastapi (SQLAlchemy)** — `alembic/env.py` failed the project's own `ruff check` (I001).
   Imports are sorted, and `ruff.toml` declares `alembic` third-party, since ruff counts the
   project's `alembic/` folder as first-party.
+- **fastapi** — Starlette 1.10 deprecates `httpx` in its test client in favour of `httpx2`. The
+  dev requirements now declare `httpx2`, and the manifest replaces `httpx` with
+  `httpx2 >=2.16.0`, the newest release past the 14-day settling window.
+- **fastapi** — `app/core/config.py` used Pydantic's class-based `Config`, deprecated since 2.0;
+  it now sets `model_config = SettingsConfigDict(env_file=".env")`.
 
 13 of 14 JS project types now install, build, lint and test cleanly. Angular installs but its CLI
 requires Node >=24.15.0, which is above the Node 24.9 used for verification.
